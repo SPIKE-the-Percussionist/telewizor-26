@@ -21,7 +21,7 @@ By SPIKE the Percussionist ([@SPIKE-the-Percussionist](https://github.com/SPIKE-
 | 0 | **Vector Horizon Room** | Razmasynth | A corridor of nested perspective frames rolling up the screen. |
 | 1 | **Oscilloscope** | Razmasynth, reworked by [@SPIKE-the-Percussionist](https://github.com/SPIKE-the-Percussionist) | The signal at CV IN as one line across the full width, on a dot grid. Auto-fit stretches whatever comes in to fill the screen. |
 | 2 | **Vector Horizon** | Razmasynth | A horizon line with a perspective shape that moves along it. |
-| 3 | **Brett1** | Razmasynth | CV picks one of about 30 shapes: circles, squares, crosses, checkers, dashes, triangles and invert. Each is drawn on top of the last, so they pile up. |
+| 3 | **Brett1** | Razmasynth | CV picks one of 26 shapes: circles, squares, crosses, checkers, dashes, triangles and invert. Each is drawn on top of the last, so they pile up. |
 | 4 | **Brett Drift** | [@SPIKE-the-Percussionist](https://github.com/SPIKE-the-Percussionist) | Brett1's shapes as outlines, stamped in the middle. Each quarter of the screen moves out toward its corner, so the echoes open up like a tunnel. |
 | 5 | **Brett Kaleido** | [@SPIKE-the-Percussionist](https://github.com/SPIKE-the-Percussionist) | A small shape stamped at a bouncing point, mirrored into all four corners. Black specks slowly fade it. |
 | 6 | **Brett Geo** | [@SPIKE-the-Percussionist](https://github.com/SPIKE-the-Percussionist) | Brett1's idea with a new shape set: diamonds, target rings, starburst, big X, chevrons, double frame, hexagon and dot grid. |

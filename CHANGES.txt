@@ -1,12 +1,12 @@
-TELEWIZOR 26' : NEW PATTERNS AND CHANGES (December 2026)
-=======================================================
+TELEWIZOR 26' REMIX: NEW PATTERNS AND CHANGES (December 2026)
+=============================================================
 Starting point: Razmasynth_Telewizor26_V1-1.ino.
 The result is SPIKE_Telewizor26/SPIKE_Telewizor26.ino: 31 patterns (0-30), running on the module.
 Build: arduino-cli compile -b arduino:avr:nano SPIKE_Telewizor26
        28792 / 30720 bytes of flash (93%), 333 bytes of RAM globals.
 Libraries: TVout 1.0.2. The sketch includes <fontALL.h>, so TVout's TVoutfonts folder has to be installed as
 its own library (copy it into Arduino/libraries/TVoutfonts).
-Every change in the .ino is marked "SPIKE 2026-12-20" or "SPIKE 2026-12-21".
+Every change in the .ino is marked "SPIKE" with its date.
 
 
 THE MENU, NOW
@@ -45,6 +45,7 @@ CHANGES TO THE EXISTING CODE
   inside TVout. The new scope counts display.frames instead, and tenPointAlgorythme's TV.delay(i) is now
   frameDelay(i), which waits the same time in frames.
 - MENU wraps after 30.
+- Startup: REMIX under the RAZMASYNTH logo, in place of FR-4 (LOGOREMIX.h/.cpp).
 
 
 THE NEW PATTERNS

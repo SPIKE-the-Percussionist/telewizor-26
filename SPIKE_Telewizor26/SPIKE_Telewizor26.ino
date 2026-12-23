@@ -5,6 +5,10 @@
 //**
 //***********************************************************************************************************************************************
 
+// TELEWIZOR 26' REMIX (December 2026): an alternate pattern library, shared with Razmasynth's permission.
+// This is not the official Razmasynth firmware. New and reworked patterns by SPIKE the Percussionist (marked "SPIKE" below);
+// the original firmware and the other patterns are by Razmasynth.
+
 /*INFO:
  
  
@@ -47,7 +51,7 @@
 #include "POINT.h"
 #include "VIPER.h"
 #include "VIPERBLACK.h"
-#include "LOGOVECTOR.h"
+#include "LOGOREMIX.h"   // SPIKE 2026-12-23: in place of LOGOVECTOR (the "FR-4" lettering)
 
 //***********************************************************************************************************************************************
 //**
@@ -762,7 +766,7 @@ void intro() {
   TV.delay_frame(100);
 
 
- TV.bitmap(7,60,LOGOVECTOR);
+ TV.bitmap(7,60,LOGOREMIX);   // SPIKE 2026-12-23: REMIX (was FR-4)
 
   TV.delay_frame(200);
 
