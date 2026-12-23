@@ -1,8 +1,10 @@
-![Telewizor 26'](images/banner.png)
+![Telewizor 26' REMIX](images/banner.png)
 
-# Telewizor 26': new patterns
+# Telewizor 26' REMIX
 
-31 patterns for the Razmasynth Telewizor 26', a black-and-white video synth module for eurorack. It keeps some of my favorite patterns and adds new ones.
+An alternate pattern library: 31 patterns for the Razmasynth Telewizor 26', a black-and-white video synth module for eurorack. It keeps some of my favorite patterns and adds new ones.
+
+This is not the official Razmasynth firmware. It's an alternate set, shared with their permission.
 
 By SPIKE the Percussionist ([@SPIKE-the-Percussionist](https://github.com/SPIKE-the-Percussionist)). Telewizor hardware and original firmware by [Razmasynth](#credits).
 
