@@ -1,10 +1,10 @@
+![Telewizor 26'](images/banner.png)
+
 # Telewizor 26': new patterns
 
 31 patterns for the Razmasynth Telewizor 26', a black-and-white video synth module for eurorack. It keeps some of my favorite patterns and adds new ones.
 
 By SPIKE the Percussionist ([@SPIKE-the-Percussionist](https://github.com/SPIKE-the-Percussionist)). Telewizor hardware and original firmware by [Razmasynth](#credits).
-
-![The title screen](images/title.png)
 
 **[How to install](#how-to-install)**
 
