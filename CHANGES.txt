@@ -1,0 +1,86 @@
+TELEWIZOR 26' : NEW PATTERNS AND CHANGES (December 2026)
+=======================================================
+Starting point: Razmasynth_Telewizor26_V1-1.ino.
+The result is SPIKE_Telewizor26/SPIKE_Telewizor26.ino: 31 patterns (0-30), running on the module.
+Build: arduino-cli compile -b arduino:avr:nano SPIKE_Telewizor26
+       28792 / 30720 bytes of flash (93%), 333 bytes of RAM globals.
+Libraries: TVout 1.0.2. The sketch includes <fontALL.h>, so TVout's TVoutfonts folder has to be installed as
+its own library (copy it into Arduino/libraries/TVoutfonts).
+Every change in the .ino is marked "SPIKE 2026-12-20" or "SPIKE 2026-12-21".
+
+
+THE MENU, NOW
+-------------
+ 0 vectorHorizonRoom        11 warp                     22 matrixRain
+ 1 oscilloscope (NEW CODE)  12 ligneA                   23 Bounce (new)
+ 2 vectorHorizon            13 snake                    24 Game of Life (new)
+ 3 Brett1                   14 PointJPQuadrachromic     25 Raster bars (new)
+ 4 Brett Drift (new)        15 GrosPixels               26 Flames (new)
+ 5 Brett Kaleido (new)      16 derezzed                 27 Lightning (new)
+ 6 Brett Geo (new)          17 Point3                   28 Sand (new)
+ 7 vipersMarkII             18 canyon                   29 Orbits (new)
+ 8 Hyperspace (new)         19 ligneB                   30 Swarm (new)
+ 9 Landing (new)            20 Circuit trace (new, replaces vecteurY)
+10 Rule automaton (new)     21 tenPointAlgorythme
+
+Taken out: PointJP3marches, Point, perspective, vecteurY, matrixRainHorizontal and two picture patterns.
+Telewizor26_manual.pdf says what every pattern does with CV, TRIG and FX.
+
+
+CHANGES TO THE EXISTING CODE
+----------------------------
+- Pattern number on screen: after a MENU press (and at power-up) the number shows top-left for ~1.2 s, drawn
+  with a tiny 3x5 pixel font (showPatternNumber / drawDigit3x5). TV.print was tried first but it killed the video
+  (the font pulls in too much).
+- warp() and ligneA(): see "found along the way" below.
+- Oscilloscope: rewritten (oscilloscopeH). One joined line across all 120 px on a dot grid, auto-fit to the
+  incoming signal, frame-locked (no flicker). FX tap = next timebase (8 fast burst timebases, 6 slow ones that
+  scan like a real scope, up to ~2.7 s); FX held = freeze. Still uses readFast / waitFor / initADC.
+- lectureADC(): slimmed down to readFast(-4) + the average of the 102 readings, which is all the patterns use
+  (avgValue, 0..1023, read exactly as before). The old oscilloscope's functions and globals are gone
+  (drawData, drawPixel, val2y, changeSampleSize, checkButtons, sampleSize, sampleTime, startTime, ...).
+- data[] is now uint8_t (ADC >> 2) instead of int: frees 102 bytes of RAM. lectureADC and the scope shift it
+  back (<< 2).
+- No floating point any more (it saves ~900 bytes of flash): TV.millis() and TV.delay() compute with floats
+  inside TVout. The new scope counts display.frames instead, and tenPointAlgorythme's TV.delay(i) is now
+  frameDelay(i), which waits the same time in frames.
+- MENU wraps after 30.
+
+
+THE NEW PATTERNS
+----------------
+new_patterns/ has a copy of each new pattern's code (with 00_shared_helpers.cpp, what they share). They're for
+reading: the working version is in the full sketch. The ideas were tried out first as live mock-ups in a browser
+(mock-ups/, open any .html file; library.html has the whole set of ideas, including some not used yet).
+
+House rules they follow:
+- State lives in one shared block, scratch[68]. Only one pattern runs at a time, so Game of Life, Bounce, Sand,
+  Orbits, Swarm etc. share it. scratchFresh() is true on a pattern's first frame after a switch, so the pattern
+  sets up its part again.
+- trigEvent(every): a rising edge at TRIG IN; with no trig for ~1 s it fires by itself every `every` calls.
+- fxHold(): FX held = picture inverted and paused.
+- Tables in PROGMEM, no big local arrays (the stack is small), and nothing drawn off the screen.
+- Patterns that clear and redraw every frame call TV.delay_frame(1) BEFORE clear+draw, or they flicker.
+- Several work straight on TV.screen, 8 pixels at a time (Brett Drift's burst, Rule automaton, Flames, Sand),
+  so they need no extra RAM.
+
+
+THINGS LEARNED ABOUT THE NANO + TVOUT (may be useful)
+---------------------------------------------------
+- RAM: TVout mallocs its 1440-byte screen in TV.begin(), and malloc keeps a margin below the stack. With RAM
+  globals at 420 bytes the module came up with no video; 437 also failed; 416 and below work. Keep "Global
+  variables use" well under ~416.
+- TVout's draw_circle, bitmap and filled shapes don't clip: anything partly off the 120x96 screen writes into
+  other variables. The module remembers the last pattern, so it reboots straight back into the broken one.
+- Uploading: pull every patch cable out first (with an LFO patched, uploads failed with "not in sync").
+
+
+FOUND ALONG THE WAY (in the original code)
+------------------------------------------
+warp() and ligneA() clear the centre with black circles up to radius 52 around (60,48). That's 4 px past the
+top and bottom of the 96-row screen, and since draw_circle doesn't clip, those pixels land in other memory. In
+V1.1 they happened to hit the oscilloscope's dispY/data arrays, which did no harm. When the memory layout
+changed here, the same writes hit TVout's line handler and the MENU button state: no video, MENU dead, until
+the pattern was changed by a fresh upload.
+Fix in this sketch: the circle loops stop at i < 12 (radius <= 44), plus two black rects for rows 0-3 and
+92-95 to clear what the bigger circles used to cover.

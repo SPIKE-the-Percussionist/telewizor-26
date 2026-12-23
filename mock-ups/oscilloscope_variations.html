@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Telewizor 26' · Oscilloscope variations (mock-up)</title>
+<style>
+  :root { --bg:#111; --panel:#1b1b1b; --text:#ddd; --dim:#888; --acc:#e8c547; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system, system-ui, sans-serif; }
+  header { padding:18px 24px 6px; }
+  h1 { margin:0 0 4px; font-size:20px; }
+  header p { margin:0; color:var(--dim); max-width:940px; }
+  .controls { position:sticky; top:0; z-index:2; background:#151515ee; backdrop-filter:blur(4px);
+    display:flex; flex-wrap:wrap; gap:14px 18px; align-items:center; padding:12px 24px; border-bottom:1px solid #2a2a2a; }
+  .controls label { display:flex; gap:8px; align-items:center; }
+  select { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:4px 6px; font:inherit; }
+  input[type=range] { width:150px; accent-color:var(--acc); }
+  .val { font-variant-numeric: tabular-nums; color:var(--acc); min-width:3.2em; display:inline-block; }
+  button { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button:active, button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:18px; padding:18px 24px 40px; }
+  .card { background:var(--panel); border:1px solid #2a2a2a; border-radius:10px; padding:12px; }
+  .card h2 { margin:0 0 2px; font-size:15px; }
+  .card h2 span { color:var(--acc); }
+  .card p { margin:4px 0 10px; color:var(--dim); font-size:13px; min-height:3.9em; }
+  canvas { width:100%; aspect-ratio: 4 / 3; image-rendering: pixelated; background:#000; border-radius:6px; display:block; }
+  footer { color:var(--dim); padding:0 24px 30px; font-size:12px; max-width:940px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Oscilloscope (pattern 1): mock-up</h1>
+  <p>Each screen copies the Telewizor's 120×96 black-and-white picture. The signal below goes into CV IN, and every
+  screen shows the same signal. <b>A</b> is the oscilloscope as it is now. <b>B–H</b> are ideas for a better one, and
+  ideas can be combined (for example, B's line with C's glow, or the auto-fit on all of them). The FX button steps
+  the timebase, as it does on the module now; trig low blacks the screen.</p>
+</header>
+
+<div class="controls">
+  <label>signal <select id="wave">
+    <option value="sine">sine</option><option value="tri">triangle</option><option value="saw">saw</option>
+    <option value="square">square</option><option value="noise">noise (S&amp;H)</option><option value="fm">wobbly (sine + LFO)</option>
+  </select></label>
+  <label>low <input id="lo" type="range" min="0" max="1023" value="420"><span class="val" id="lov"></span></label>
+  <label>high <input id="hi" type="range" min="0" max="1023" value="870"><span class="val" id="hiv"></span></label>
+  <button id="fx">FX: timebase <span id="tbv"></span></button>
+  <label><input id="fit" type="checkbox" checked> auto-fit (B–H)</label>
+  <label><input id="trig" type="checkbox" checked> trig high (nothing patched)</label>
+  <label><input id="lock" type="checkbox" checked> trigger lock (off = the wave rolls, which shows C's glow best)</label>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<footer>
+  "low" and "high" are the signal's swing in the code's ADC numbers (0–1023 = 0–5 V); the default 420–870 is about
+  your LFO (the 26–54 range on the 0–63 scale). Timebase = how many cycles fit across the screen.
+  Auto-fit stretches whatever swing comes in to fill the screen, using the last sweep's min and max.
+  Timing is approximate (30 frames a second here).
+</footer>
+
+<script>
+const W = 120, H = 96;
+class TV {
+  constructor() { this.p = new Uint8Array(W * H); }
+  clear() { this.p.fill(0); }
+  set(x, y, c) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return; this.p[y * W + x] = c; }
+  get(x, y) { return this.p[y * W + x]; }
+  line(x0, y0, x1, y1, c = 1) {
+    x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0;
+    const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    let e = dx + dy;
+    for (;;) { this.set(x0, y0, c); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e;
+      if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
+  }
+  column(x, y0, y1, c = 1) { if (y0 > y1) [y0, y1] = [y1, y0]; for (let y = y0; y <= y1; y++) this.set(x, y, c); }
+  invert() { for (let i = 0; i < this.p.length; i++) this.p[i] ^= 1; }
+  draw(ctx, img) { const d = img.data;
+    for (let i = 0; i < W * H; i++) { const v = this.p[i] ? 235 : 0; d[i*4] = d[i*4+1] = d[i*4+2] = v; d[i*4+3] = 255; }
+    ctx.putImageData(img, 0, 0); }
+}
+
+// ---------- the signal ----------
+const $ = id => document.getElementById(id);
+const TB = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
+let tbi = 3, phase0 = 0, frame = 0;
+let shArr = Array.from({length: 64}, () => Math.random());
+function wave(t) {               // t in cycles; returns 0..1
+  const f = t - Math.floor(t);
+  switch ($('wave').value) {
+    case 'sine': return 0.5 + 0.5 * Math.sin(2 * Math.PI * t);
+    case 'tri': return f < 0.5 ? f * 2 : 2 - f * 2;
+    case 'saw': return f;
+    case 'square': return f < 0.5 ? 1 : 0;
+    case 'noise': return shArr[((Math.floor(t * 2) % 64) + 64) % 64];
+    case 'fm': return 0.5 + 0.5 * Math.sin(2 * Math.PI * t + 2.2 * Math.sin(2 * Math.PI * t / 7 + frame * 0.03));
+  }
+}
+function adc(t) { const lo = +$('lo').value, hi = +$('hi').value; return Math.round(lo + (hi - lo) * wave(t)); }
+// one sweep of n samples, started on a rising edge through the middle (like waitFor in the code)
+function sweep(n, cycles) {
+  let start = phase0;
+  if ($('lock').checked && $('wave').value !== 'noise') start = Math.ceil(phase0);   // trigger: the sweep starts at the same point every time
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = adc(start + cycles * i / n);
+  return out;
+}
+let fitLo = 0, fitHi = 1023;
+function yFit(v, top = 2, bot = 93) {     // auto-fit (or fixed 0..1023) to screen rows top..bot
+  let lo = 0, hi = 1023;
+  if ($('fit').checked) { lo = fitLo; hi = fitHi; if (hi - lo < 24) { const m = (hi + lo) / 2; lo = m - 12; hi = m + 12; } }
+  return Math.round(bot - (v - lo) * (bot - top) / (hi - lo));
+}
+function updateFit(s) { fitLo = Math.min(...s); fitHi = Math.max(...s); }
+
+// a graticule like a real scope: dotted lines every 12 px, centre lines a bit denser
+function graticule(tv) {
+  for (let x = 0; x < W; x += 2) { tv.set(x, 48, 1); if (x % 6 === 0) for (let y = 12; y < H; y += 12) if (y !== 48) tv.set(x, y, 1); }
+  for (let y = 0; y < H; y += 2) { tv.set(60, y, 1); if (y % 6 === 0) for (let x = 12; x < W; x += 12) if (x !== 60) tv.set(x, y, 1); }
+}
+
+// ---------- the variations ----------
+const SIN64 = Array.from({length: 64}, (_, i) => Math.sin(2 * Math.PI * i / 64));  // would be a PROGMEM table
+const V = [
+  { id: 'A', name: 'As it is now', desc: '102 dots from x = 6, fixed scale (your LFO sits small in the top half), screen cleared each sweep with no frame sync (the flicker).',
+    draw(tv, cyc) { tv.clear(); if (Math.random() < 0.35) return; // flicker: sometimes the picture is caught mid-clear
+      const s = sweep(102, cyc); s.forEach((v, i) => tv.set(i + 6, 96 - Math.floor(v / 11), 1)); } },
+  { id: 'B', name: 'Clean line + graticule', desc: 'The samples joined into one line across all 120 px, on a dotted scope grid. Frame-locked, so no flicker.',
+    draw(tv, cyc) { tv.clear(); graticule(tv); const s = sweep(120, cyc); updateFit(s);
+      for (let i = 1; i < 120; i++) tv.line(i - 1, yFit(s[i - 1]), i, yFit(s[i])); } },
+  { id: 'C', name: 'Phosphor glow', desc: 'No clear: the old traces fade out a few pixels at a time (like Brett Drift), so the wave leaves a glowing trail as it moves.',
+    draw(tv, cyc) { for (let k = 0; k < 700; k++) tv.set(Math.random() * W, Math.random() * H, 0);
+      const s = sweep(120, cyc); updateFit(s); for (let i = 1; i < 120; i++) tv.line(i - 1, yFit(s[i - 1]), i, yFit(s[i])); } },
+  { id: 'D', name: 'Filled', desc: 'The area between the wave and the centre line is filled white: big bold shapes, good for slow LFOs.',
+    draw(tv, cyc) { tv.clear(); const s = sweep(120, cyc); updateFit(s);
+      for (let i = 0; i < 120; i++) tv.column(i, 48, yFit(s[i])); } },
+  { id: 'E', name: 'Mirror', desc: 'The wave and its upside-down copy, both from the centre: symmetric shapes, like a waveform display.',
+    draw(tv, cyc) { tv.clear(); const s = sweep(120, cyc); updateFit(s);
+      for (let i = 0; i < 120; i++) { const y = yFit(s[i], 4, 46); tv.set(i, y, 1); tv.set(i, 95 - y, 1);
+        if (i) { const p = yFit(s[i - 1], 4, 46); tv.line(i - 1, p, i, y); tv.line(i - 1, 95 - p, i, 95 - y); } } } },
+  { id: 'F', name: 'Loop (XY)', desc: 'X = the signal now, Y = the signal a moment later. One input draws loops and figure-eights; the timebase changes the shape.',
+    draw(tv, cyc) { tv.clear(); const n = 128, s = sweep(n + 32, cyc * (n + 32) / n); updateFit(s.slice(0, n)); const d = 10;
+      let px, py; for (let i = 0; i < n; i++) { const x = 12 + (yFit(s[i], 0, 95) * 0.95) | 0, y = yFit(s[i + d], 2, 93);
+        const xx = 119 - x; if (i) tv.line(px, py, xx, y); px = xx; py = y; } } },
+  { id: 'G', name: 'Circle', desc: 'The sweep wrapped round a circle: the signal pushes the line in and out from the centre (a 64-step sine table).',
+    draw(tv, cyc) { tv.clear(); const n = 64, s = sweep(n, cyc); updateFit(s); let fx, fy, px, py;
+      for (let i = 0; i <= n; i++) { const k = i % n, r = 14 + (93 - yFit(s[k], 2, 93)) * 0.35;
+        const x = 60 + r * SIN64[(k + 16) % 64] * 1.15, y = 48 + r * SIN64[k];
+        if (i) tv.line(px, py, x, y); px = x; py = y; } } },
+  { id: 'H', name: 'Line + dot grid, held', desc: 'Like B, but FX held freezes the picture (a "hold" button) and FX tapped still steps the timebase.',
+    draw(tv, cyc) { if (fxHeld) return; tv.clear();
+      for (let x = 0; x < W; x += 12) for (let y = 0; y < H; y += 12) tv.set(x, y, 1);
+      const s = sweep(120, cyc); updateFit(s); for (let i = 1; i < 120; i++) tv.line(i - 1, yFit(s[i - 1]), i, yFit(s[i])); } },
+];
+
+const grid = $('grid'), screens = [];
+for (const v of V) {
+  const card = document.createElement('div'); card.className = 'card';
+  card.innerHTML = `<h2><span>${v.id}</span> · ${v.name}</h2><p>${v.desc}</p>`;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; card.appendChild(c); grid.appendChild(card);
+  const ctx = c.getContext('2d'); screens.push({ v, tv: new TV(), ctx, img: ctx.createImageData(W, H) });
+}
+
+// FX: tap = next timebase (on release, like the code); hold (H only) = freeze
+let fxHeld = false, fxDown = 0;
+$('fx').addEventListener('pointerdown', () => { fxHeld = true; fxDown = performance.now(); $('fx').classList.add('on'); });
+const up = () => { if (!fxHeld) return; fxHeld = false; $('fx').classList.remove('on');
+  if (performance.now() - fxDown < 400) { tbi = (tbi + 1) % TB.length; screens.forEach(s => s.tv.clear()); } };
+$('fx').addEventListener('pointerup', up); $('fx').addEventListener('pointerleave', up);
+
+function labels() { $('lov').textContent = $('lo').value; $('hiv').textContent = $('hi').value; $('tbv').textContent = TB[tbi] + '×'; }
+let last = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  if (t - last < 33) return; last = t; frame++;
+  labels();
+  phase0 += 0.013;
+  if (frame % 6 === 0) shArr[(Math.random() * 64) | 0] = Math.random();
+  for (const s of screens) {
+    if (!$('trig').checked) s.tv.clear(); else s.v.draw(s.tv, TB[tbi]);
+    s.tv.draw(s.ctx, s.img);
+  }
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

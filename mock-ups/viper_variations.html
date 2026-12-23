@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Telewizor 26' · Viper variations (mock-up)</title>
+<style>
+  :root { --bg:#111; --panel:#1b1b1b; --text:#ddd; --dim:#888; --acc:#e8c547; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system, system-ui, sans-serif; }
+  header { padding:18px 24px 6px; }
+  h1 { margin:0 0 4px; font-size:20px; }
+  header p { margin:0; color:var(--dim); max-width:900px; }
+  .controls { position:sticky; top:0; z-index:2; background:#151515ee; backdrop-filter:blur(4px);
+    display:flex; flex-wrap:wrap; gap:18px; align-items:center; padding:12px 24px; border-bottom:1px solid #2a2a2a; }
+  .controls label { display:flex; gap:8px; align-items:center; }
+  input[type=range] { width:220px; accent-color:var(--acc); }
+  .val { font-variant-numeric: tabular-nums; color:var(--acc); min-width:2.5em; display:inline-block; }
+  button { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:18px; padding:18px 24px 40px; }
+  .card { background:var(--panel); border:1px solid #2a2a2a; border-radius:10px; padding:12px; }
+  .card h2 { margin:0 0 2px; font-size:15px; }
+  .card h2 span { color:var(--acc); }
+  .card p { margin:4px 0 10px; color:var(--dim); font-size:13px; min-height:3.9em; }
+  canvas { width:100%; aspect-ratio: 4 / 3; image-rendering: pixelated; background:#000; border-radius:6px; display:block; }
+  footer { color:var(--dim); padding:0 24px 30px; font-size:12px; max-width:900px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Viper variations: mock-up</h1>
+  <p>Each screen copies the Telewizor's 120×96 black-and-white picture, and all of them share the controls below. <b>A</b> is
+  pattern 7 (vipersMarkII) as it is now. <b>B–F</b> are ideas for new patterns, with new ships drawn for these mock-ups.</p>
+</header>
+
+<div class="controls">
+  <label>CV <input id="cv" type="range" min="0" max="63" value="30"><span class="val" id="cvv">30</span></label>
+  <label><input id="lfo" type="checkbox" checked> auto-sweep (like an LFO into CV)</label>
+  <label>speed <input id="lfos" type="range" min="1" max="40" value="6"></label>
+  <button id="fx">hold: FX button</button>
+  <label><input id="trig" type="checkbox" checked> trig high (nothing patched)</label>
+  <button id="pulse">send a trig pulse</button>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<footer>
+  About 30 frames a second here. CV is on the code's 0–63 scale. The ships in B–F are new small sprites (darts, a saucer, a
+  manta, a rocket), not copies of any existing ship.
+</footer>
+
+<script>
+// ---------- a tiny TVout: 120x96, 1 bit a pixel ----------
+const W = 120, H = 96;
+class TV {
+  constructor() { this.p = new Uint8Array(W * H); }
+  clear() { this.p.fill(0); }
+  set(x, y, c) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return; const i = y * W + x; this.p[i] = (c === 2) ? this.p[i] ^ 1 : c; }
+  get(x, y) { return (x < 0 || y < 0 || x >= W || y >= H) ? 0 : this.p[y * W + x]; }
+  invert() { for (let i = 0; i < this.p.length; i++) this.p[i] ^= 1; }
+  line(x0, y0, x1, y1, c) { x0|=0; y0|=0; x1|=0; y1|=0;
+    let dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1, e = dx + dy;
+    for (;;) { this.set(x0, y0, c); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e;
+      if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } } }
+  circle(x0, y0, r, c, f) {
+    if (f !== -1 && f !== undefined) for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x*x + y*y <= r*r) this.set(x0 + x, y0 + y, f);
+    let x = r, y = 0, e = 1 - r;
+    while (x >= y) { for (const [a, b] of [[x,y],[y,x],[-y,x],[-x,y],[-x,-y],[-y,-x],[y,-x],[x,-y]]) this.set(x0 + a, y0 + b, c);
+      y++; if (e < 0) e += 2 * y + 1; else { x--; e += 2 * (y - x) + 1; } } }
+  shift(d, dir) { const n = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let sx = x, sy = y;
+      if (dir === 0) sy = y + d; if (dir === 1) sy = y - d; if (dir === 2) sx = x + d; if (dir === 3) sx = x - d; n[y * W + x] = this.get(sx, sy); }
+    this.p = n; }
+  // like TVout's bitmap: the sprite's whole box is overwritten (its 0s are black)
+  sprite(x, y, rows) { for (let j = 0; j < rows.length; j++) for (let i = 0; i < rows[j].length; i++) this.set(x + i, y + j, rows[j][i] === "#" ? 1 : 0); }
+  // only its 1s (a transparent sprite: costs a little more code on the Nano)
+  stamp(x, y, rows) { for (let j = 0; j < rows.length; j++) for (let i = 0; i < rows[j].length; i++) if (rows[j][i] === "#") this.set(x + i, y + j, 1); }
+}
+
+// ---------- sprites ----------
+// the module's own Viper (26x13), decoded from VIPER.cpp, for screen A
+const VIPER_HEX = [[0x3E,0,0,0],[0x21,0,0,0],[0x20,0x80,0,0],[0x7F,0xC0,0,0],[0x61,0x70,0,0],[0x7F,0xC8,0,0],[0x20,0x37,0xFF,0xC0],
+  [0x7F,0xC0,0,0x40],[0x61,0x4E,0,0x80],[0x7F,0xDF,0xFF,0],[0x20,0x20,0,0],[0x10,0x40,0,0],[0x0F,0x80,0,0]];
+const VIPER = VIPER_HEX.map(r => r.map(b => b.toString(2).padStart(8, "0")).join("").slice(0, 26).replace(/1/g, "#").replace(/0/g, "."));
+// new ones
+const DART = [
+  "##..........",
+  ".###........",
+  "..#######...",
+  "..##########",
+  "..#######...",
+  ".###........",
+  "##.........."];
+const SAUCER = [
+  "....####....",
+  "..########..",
+  ".##.##.##.##",
+  "############",
+  "..########..",
+  "...#....#..."];
+const MANTA = [
+  "#..............",
+  "##.............",
+  ".###....#......",
+  "..##########...",
+  "...###########.",
+  "..##########...",
+  ".###....#......",
+  "##.............",
+  "#.............."];
+const ROCKET = [
+  "....#....",
+  "...###...",
+  "...###...",
+  "..##.##..",
+  "..#####..",
+  ".#######.",
+  "##.###.##",
+  "#..#.#..#",
+  "...#.#..."];
+
+// more ships for the vertical climb (9 wide, 9 tall)
+const CLIMBERS = {
+  "Rocket": ROCKET,
+  "Delta": [
+    "....#....",
+    "....#....",
+    "...###...",
+    "...###...",
+    "..#####..",
+    ".##.#.##.",
+    "####.####",
+    "#...#...#",
+    "........."],
+  "Twin pod": [
+    "#.......#",
+    "#...#...#",
+    "##.###.##",
+    "#########",
+    "##.###.##",
+    "#..###..#",
+    "#..#.#..#",
+    "...#.#...",
+    "........."],
+  "Beetle": [
+    "...#.#...",
+    "..#...#..",
+    "..#####..",
+    ".#######.",
+    "##.###.##",
+    ".#######.",
+    "##.###.##",
+    ".#.....#.",
+    "#.......#"],
+  "Lander": [
+    "...###...",
+    "..#####..",
+    ".##.#.##.",
+    ".#######.",
+    "..#####..",
+    "..#...#..",
+    ".#.....#.",
+    "##.....##",
+    "........."],
+  "Arrowhead": [
+    "....#....",
+    "...#.#...",
+    "...#.#...",
+    "..#.#.#..",
+    "..#.#.#..",
+    ".#..#..#.",
+    "#########",
+    "...###...",
+    "....#...."],
+};
+function climbStep(ship) {
+  return function (tv, s) {
+    tv.shift(2, 1);
+    for (let k = 0; k < 2; k++) tv.set((Math.random() * 120) | 0, 0, 1);
+    if (Math.random() < 0.15) { const x = (Math.random() * 120) | 0; tv.line(x, 0, x, 6, 1); }
+    const x = 4 + ((s.cv * 105 / 63) | 0);
+    for (let yy = 82; yy < 96; yy++) for (let xx = 0; xx < 120; xx++) tv.set(xx, yy, 0);
+    for (let k = 0; k < 3; k++) tv.set((Math.random() * 120) | 0, 82 + ((Math.random() * 14) | 0), 1);
+    tv.sprite(x, 84, ship);
+    if (s.n % 4 < 2) { tv.set(x + 3, 93, 1); tv.set(x + 5, 93, 1); tv.set(x + 4, 94, 1); }
+  };
+}
+
+// ---------- the patterns ----------
+const PATTERNS = [
+  { id: "A", name: "vipersMarkII (now)", desc: "Pattern 7 as coded: the ship moves up and down with CV, light-speed streaks, and the whole picture slides left 2 px a frame.",
+    step(tv, s) {
+      const v = Math.max(3, s.cv), y = (Math.random() * 96) | 0, yB = (Math.random() * 96) | 0;
+      tv.set(119, y, 1); tv.line(0, yB, 116 - y, yB, 1);
+      tv.sprite(65, v + 10, VIPER); tv.sprite(64, v + 6, ["........", "........", "........", "........"]); tv.sprite(66, v + 23, ["........", "........", "........", "........"]);
+      tv.shift(2, 2);
+    } },
+  { id: "B", name: "Squadron", desc: "Three darts in formation. The leader follows CV; the two wingmen follow the leader's path a moment later, so a CV wiggle ripples down the line. Streaks as in A.",
+    step(tv, s) {
+      s.m.hist = s.m.hist || new Array(40).fill(40); s.m.hist.unshift(s.cv + 6); s.m.hist.length = 40;
+      tv.shift(2, 2);
+      const yB = (Math.random() * 96) | 0; tv.line(0, yB, 30 + ((Math.random() * 40) | 0), yB, 1);
+      const D2 = DART.map(r => "...." + r + "..");                 // a blank margin wipes the old copy as it slides
+      tv.sprite(76, s.m.hist[0] - 1, ["..................", ...D2, ".................."]);
+      tv.sprite(50, s.m.hist[12] - 1, ["..................", ...D2, ".................."]);
+      tv.sprite(24, s.m.hist[24] - 1, ["..................", ...D2, ".................."]);
+    } },
+  { id: "C", name: "Hyperspace", desc: "Stars rush outward from the centre, like jumping to light speed. CV sets the speed (low = drifting, high = full warp). A saucer hangs in the middle. Stars are worked out each frame, nothing stored.",
+    step(tv, s) {
+      tv.clear(); const spd = 0.4 + s.cv / 12;
+      for (let i = 0; i < 28; i++) {
+        const a = i * 2.399, d = ((s.n * spd + i * 37) % 70) + 2;
+        const x0 = 60 + Math.cos(a) * d, y0 = 48 + Math.sin(a) * d * 0.8, len = d / 10 * (1 + s.cv / 16);
+        tv.line(x0, y0, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len * 0.8, 1);
+      }
+      tv.sprite(54, 45, SAUCER);
+    } },
+  { id: "D", name: "Asteroid run", desc: "The manta flies at the left, CV sets its height; rocks of different sizes drift in from the right at their own speeds. A trig pulse throws in a big one.",
+    step(tv, s) {
+      const m = s.m; if (!m.rocks) m.rocks = [0, 1, 2, 3].map(i => ({ x: 120 + i * 35, y: 10 + i * 20, r: 3 + i * 2, v: 1 + (i % 3) }));
+      if (s.pulse) m.rocks[0] = { x: 130, y: 20 + Math.random() * 56, r: 12, v: 1 };
+      tv.clear();
+      for (const r of m.rocks) { r.x -= r.v; if (r.x < -14) { r.x = 134; r.y = 12 + Math.random() * 72; r.r = 3 + ((Math.random() * 8) | 0); r.v = 1 + ((Math.random() * 3) | 0); }
+        tv.circle(r.x | 0, r.y | 0, r.r, 1, -1); tv.set(r.x - 1, r.y - 1, 1); }
+      for (let k = 0; k < 6; k++) tv.set(119 - ((s.n * (k % 3 + 1) + k * 41) % 120), 8 + k * 15, 1);   // a few far stars
+      tv.sprite(8, Math.min(85, s.cv + 10), MANTA);
+    } },
+  { id: "E", name: "Vertical climb", desc: "Turned on its side: a rocket at the bottom, CV moves it left and right, stars and streaks fall past it. Feels like a climb into space.",
+    step(tv, s) {
+      tv.shift(2, 1);
+      for (let k = 0; k < 2; k++) tv.set((Math.random() * 120) | 0, 0, 1);
+      if (Math.random() < 0.15) { const x = (Math.random() * 120) | 0; tv.line(x, 0, x, 6, 1); }
+      const x = 4 + ((s.cv * 105 / 63) | 0);
+      for (let yy = 82; yy < 96; yy++) for (let xx = 0; xx < 120; xx++) tv.set(xx, yy, 0);   // clear the rocket's band
+      for (let k = 0; k < 3; k++) tv.set((Math.random() * 120) | 0, 82 + ((Math.random() * 14) | 0), 1);
+      tv.sprite(x, 84, ROCKET);
+      if (s.n % 4 < 2) { tv.set(x + 3, 93, 1); tv.set(x + 5, 93, 1); tv.set(x + 4, 94, 1); }
+    } },
+  { id: "F", name: "Dogfight", desc: "A dart chases a saucer around a figure-eight, each leaving a dotted trail. CV sets how fast they fly and how tall the loop is.",
+    step(tv, s) {
+      tv.clear();
+      const sp = 0.03 + s.cv / 900, t = s.n * sp, k2 = 0.6 + s.cv / 90;
+      const pos = u => [54 + Math.sin(u) * 46, 44 + Math.sin(2 * u) * 34 * k2 / 1.3];
+      for (let j = 0; j < 2; j++) {
+        const u = t - j * 0.8;
+        for (let k = 1; k <= 12; k++) { const [px, py] = pos(u - k * 0.04); if (k % 2) tv.set(px + 6, py + 3, 1); }  // dotted trail, worked out (not stored)
+        const [x, y] = pos(u); tv.stamp(x | 0, y | 0, j ? SAUCER : DART);
+      }
+    } },
+];
+for (const [name, ship] of Object.entries(CLIMBERS)) if (name !== "Rocket")
+  PATTERNS.push({ id: "E·" + (Object.keys(CLIMBERS).indexOf(name) + 1), name: "Vertical climb: " + name,
+    desc: "Same as E with a different ship. Every ship is 9×9 pixels, small enough to fit easily on the module.", step: climbStep(ship) });
+
+// E·5 landing: the lander hangs mid-screen and the stars rise past it, so it looks like it's coming down
+PATTERNS.push({ id: "E·5L", name: "Landing (Lander, mid-screen)",
+  desc: "The Lander sits halfway down the screen; the stars and streaks now rise past it (new ones come in at the bottom), so it looks like it's descending. CV moves it left and right; a little retro flame flickers under it.",
+  step(tv, s) {
+    tv.shift(2, 0);                                                     // everything up 2 px
+    for (let k = 0; k < 2; k++) tv.set((Math.random() * 120) | 0, 95, 1);
+    if (Math.random() < 0.15) { const x = (Math.random() * 120) | 0; tv.line(x, 89, x, 95, 1); }
+    const x = 4 + ((s.cv * 105 / 63) | 0), y = 42;
+    const pad = "...", L = CLIMBERS["Lander"].map(r => pad + r + pad), blank = ".".repeat(15);
+    tv.sprite(x - 3, y - 2, [blank, blank, ...L, blank, blank, blank]);   // blank margin wipes the old copy
+    if (s.n % 3) { tv.set(x + 3, y + 9, 1); tv.set(x + 5, y + 9, 1); tv.set(x + 4, y + 10, 1); if (s.n % 3 === 1) tv.set(x + 4, y + 11, 1); }
+  } });
+
+// ---------- page ----------
+const grid = document.getElementById("grid");
+const screens = PATTERNS.map(P => {
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<h2><span>${P.id}</span> · ${P.name}</h2><p>${P.desc}</p><canvas width="${W}" height="${H}"></canvas>`;
+  grid.appendChild(card);
+  const cv = card.querySelector("canvas");
+  return { P, tv: new TV(), ctx: cv.getContext("2d"), img: cv.getContext("2d").createImageData(W, H), m: {} };
+});
+const el = id => document.getElementById(id);
+let fxHeld = false, phase = 0, n = 0, pulse = false;
+const fx = el("fx");
+fx.addEventListener("pointerdown", () => { fxHeld = true; fx.classList.add("on"); });
+for (const ev of ["pointerup", "pointerleave"]) fx.addEventListener(ev, () => { fxHeld = false; fx.classList.remove("on"); });
+el("pulse").onclick = () => { pulse = true; };
+el("cv").oninput = () => { el("lfo").checked = false; };
+
+function frame() {
+  let cv = +el("cv").value;
+  if (el("lfo").checked) { phase += +el("lfos").value / 1000; const t = phase % 2, tri = t < 1 ? t : 2 - t; cv = Math.round(3 + tri * 60); el("cv").value = cv; }
+  el("cvv").textContent = cv; n++;
+  for (const s of screens) {
+    if (fxHeld) s.tv.invert();
+    else if (!el("trig").checked) s.tv.clear();
+    else s.P.step(s.tv, { cv, n, m: s.m, pulse });
+    const d = s.img.data, p = s.tv.p;
+    for (let i = 0; i < p.length; i++) { const c = p[i] ? 235 : 0; d[i*4] = c; d[i*4+1] = c; d[i*4+2] = c; d[i*4+3] = 255; }
+    s.ctx.putImageData(s.img, 0, 0);
+  }
+  pulse = false;
+}
+setInterval(frame, 1000 / 30);
+</script>
+</body>
+</html>

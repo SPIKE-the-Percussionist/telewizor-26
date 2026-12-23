@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Telewizor pattern library (mock-ups)</title>
+<style>
+  :root { --bg:#111; --panel:#1b1b1b; --text:#ddd; --dim:#888; --acc:#e8c547; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system, system-ui, sans-serif; }
+  header { padding:18px 24px 6px; }
+  h1 { margin:0 0 4px; font-size:20px; }
+  header p { margin:0 0 6px; color:var(--dim); max-width:920px; }
+  .controls { position:sticky; top:0; z-index:2; background:#151515ee; backdrop-filter:blur(4px);
+    display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; padding:12px 24px; border-bottom:1px solid #2a2a2a; }
+  .controls label { display:flex; gap:8px; align-items:center; }
+  .controls .group { display:flex; gap:12px; align-items:center; padding-right:14px; border-right:1px solid #333; }
+  .controls .group:last-child { border-right:0; }
+  input[type=range] { width:150px; accent-color:var(--acc); }
+  select { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:4px 6px; font:inherit; }
+  .val { font-variant-numeric: tabular-nums; color:var(--acc); min-width:2.2em; display:inline-block; }
+  button { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  .lamp { width:12px; height:12px; border-radius:50%; background:#333; display:inline-block; }
+  .lamp.on { background:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:18px; padding:18px 24px 40px; }
+  .card { background:var(--panel); border:1px solid #2a2a2a; border-radius:10px; padding:12px; }
+  .card h2 { margin:0 0 2px; font-size:15px; }
+  .card h2 span { color:var(--acc); }
+  .card p { margin:4px 0 4px; color:var(--dim); font-size:13px; }
+  .card p.ctl { color:#aaa; min-height:2.9em; margin-bottom:10px; }
+  .card p.desc { min-height:4.4em; }
+  canvas { width:100%; aspect-ratio: 4 / 3; image-rendering: pixelated; background:#000; border-radius:6px; display:block; }
+  footer { color:var(--dim); padding:0 24px 30px; font-size:12px; max-width:920px; }
+  .section { grid-column: 1 / -1; margin: 18px 0 0; padding-top: 10px; border-top: 1px solid #333; }
+  .section h2 { margin: 0; font-size: 17px; } .section p { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
+  .tag { font-size: 11px; color: #111; background: var(--acc); border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: 1px; }
+</style>
+</head>
+<body>
+<body>
+<header>
+  <h1>Telewizor pattern library: mock-ups</h1>
+  <p>Every pattern idea still in the running, for the 26' and the three older Telewizors. Each screen copies the Telewizor's
+  120×96 black-and-white picture, and they all share the controls below. CV from 26 to 54 (your LFO's range) covers the whole range;
+  FX inverts while held; trig is an event (each card says what it does). With nothing in trig, each one runs on its own.</p>
+</header>
+
+<div class="controls">
+  <div class="group">
+    <label>CV <input id="cv" type="range" min="0" max="63" value="40"><span class="val" id="cvv">40</span></label>
+  </div>
+  <div class="group">
+    <label><input id="lfo" type="checkbox" checked> LFO into CV</label>
+    <select id="shape">
+      <option value="sine">sine</option><option value="tri">triangle</option><option value="saw">saw</option>
+      <option value="square">square</option><option value="sh">random (S&amp;H)</option>
+    </select>
+    <select id="range">
+      <option value="26,54">your LFO (26–54)</option><option value="0,63">full (0–63)</option>
+    </select>
+    <label>rate <input id="lfos" type="range" min="1" max="150" value="10"><span class="val" id="lfov"></span></label>
+  </div>
+  <div class="group">
+    <label><input id="clock" type="checkbox"> clock into trig</label>
+    <label>rate <input id="clks" type="range" min="1" max="30" value="1"><span class="val" id="clkv">1</span>/s</label>
+    <button id="pulse">one trig</button>
+    <span class="lamp" id="lamp"></span>
+  </div>
+  <div class="group">
+    <button id="fx">hold: FX button</button>
+  </div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<footer>
+  About 30 frames a second here; the module runs at about 60. Everything is lines, dots, circles and a tiny 3×5 hex font,
+  worked out as it goes; on the module every shape would be drawn with on-screen checks, since TVout's own circles don't clip.
+  Game of Life and Flames would run slower on the Nano than here.
+</footer>
+
+<script>
+
+// ---------- a tiny TVout: 120x96, 1 bit a pixel ----------
+const W = 120, H = 96;
+class TV {
+  constructor() { this.p = new Uint8Array(W * H); }
+  clear() { this.p.fill(0); }
+  set(x, y, c) { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= W || y >= H) return; const i = y * W + x; this.p[i] = (c === 2) ? this.p[i] ^ 1 : c; }
+  get(x, y) { return (x < 0 || y < 0 || x >= W || y >= H) ? 0 : this.p[y * W + x]; }
+  invert() { for (let i = 0; i < this.p.length; i++) this.p[i] ^= 1; }
+  line(x0, y0, x1, y1, c) { x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    let dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1, e = dx + dy, n = 0;
+    for (;;) { this.set(x0, y0, c); if ((x0 === x1 && y0 === y1) || ++n > 400) break; const e2 = 2 * e;
+      if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } } }
+  circle(x0, y0, r, c) { x0 = Math.round(x0); y0 = Math.round(y0); r = Math.round(r); if (r < 1) { this.set(x0, y0, c); return; }
+    let x = r, y = 0, e = 1 - r;
+    while (x >= y) { for (const [a, b] of [[x,y],[y,x],[-y,x],[-x,y],[-x,-y],[-y,-x],[y,-x],[x,-y]]) this.set(x0 + a, y0 + b, c);
+      y++; if (e < 0) e += 2 * y + 1; else { x--; e += 2 * (y - x) + 1; } } }
+  fill(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c); }
+  specks(n) { for (let k = 0; k < n; k++) this.set(Math.random() * W, Math.random() * H, 0); }
+}
+
+const GENERAL = (() => {
+const rnd = n => (Math.random() * n) | 0;
+const nrm = cv => Math.min(1, Math.max(0, (cv - 26) / 28));     // 26..54 -> 0..1, clamped
+
+// trig, or on its own: after 2 s with no trig, an event every `every` frames
+function event(s, every) {
+  if (s.trig) { s.m.idle = 0; return true; }
+  s.m.idle = (s.m.idle || 0) + 1;
+  return s.m.idle > 60 && s.m.idle % every === 0;
+}
+
+// ---------- 3D shapes ----------
+const SHAPES = [
+  { name: "cube", v: [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],
+    e: [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]] },
+  { name: "pyramid", v: [[0,-1.3,0],[-1,0.8,-1],[1,0.8,-1],[1,0.8,1],[-1,0.8,1]],
+    e: [[0,1],[0,2],[0,3],[0,4],[1,2],[2,3],[3,4],[4,1]] },
+  { name: "octahedron", v: [[0,-1.5,0],[0,1.5,0],[-1.5,0,0],[1.5,0,0],[0,0,-1.5],[0,0,1.5]],
+    e: [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]] },
+  { name: "star", v: [[0,0,0],[0,-1.6,0],[0,1.6,0],[-1.6,0,0],[1.6,0,0],[0,0,-1.6],[0,0,1.6],[1,1,1],[-1,-1,-1],[1,-1,1],[-1,1,-1]],
+    e: [[0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[0,7],[0,8],[0,9],[0,10]] },
+];
+
+// ---------- the ideas ----------
+const PATTERNS = [
+  { id: "A", name: "Wireframe",
+    ctl: "CV = spin speed (slow to fast). Trig = next shape: cube, pyramid, octahedron, star burst.",
+    desc: "A spinning 3D wire shape in perspective, the demo-scene classic. Lines only, worked out each frame from 8–11 corner points.",
+    step(tv, s) {
+      const m = s.m; if (m.a === undefined) Object.assign(m, { a: 0, k: 0 });
+      if (event(s, 150)) m.k = (m.k + 1) % SHAPES.length;
+      m.a += 0.01 + nrm(s.cv) * 0.12;
+      const S = SHAPES[m.k], ca = Math.cos(m.a), sa = Math.sin(m.a), cb = Math.cos(m.a * 0.7), sb = Math.sin(m.a * 0.7);
+      const P = S.v.map(([x, y, z]) => {
+        let X = x * ca - z * sa, Z = x * sa + z * ca;          // turn round the up axis
+        let Y = y * cb - Z * sb; Z = y * sb + Z * cb;          // and tip it
+        const f = 57 / (Z + 4);
+        return [60 + X * f, 48 + Y * f];
+      });
+      tv.clear();
+      for (const [i, j] of S.e) tv.line(P[i][0], P[i][1], P[j][0], P[j][1], 1);
+    } },
+
+  { id: "C", name: "Ripples",
+    ctl: "CV = how fast the rings spread. Trig = a drop lands at a random spot (with nothing in trig, one about every 1.5 s).",
+    desc: "Each drop sends out a pair of rings that grow and fade away; up to 6 at once, overlapping like rain on a pond.",
+    step(tv, s) {
+      const m = s.m; if (!m.r) m.r = [];
+      if (event(s, 45)) { m.r.push({ x: 15 + rnd(90), y: 12 + rnd(72), r: 0 }); if (m.r.length > 6) m.r.shift(); }
+      const sp = 0.3 + nrm(s.cv) * 1.6;
+      tv.clear();
+      for (const d of m.r) {
+        d.r += sp;
+        if (d.r < 46) { tv.circle(d.x, d.y, d.r, 1); if (d.r > 6) tv.circle(d.x, d.y, d.r * 0.62, 1); }
+      }
+      m.r = m.r.filter(d => d.r < 46);
+    } },
+
+  { id: "D", name: "Spirograph",
+    ctl: "CV = where the pen sits on the little wheel (tight loops to wide petals). Trig = new gear: clears and picks the next wheel size.",
+    desc: "A pen on a wheel rolling inside a ring draws flower curves, line by line. Moving CV while it draws bends the petals. Old lines fade slowly.",
+    step(tv, s) {
+      const m = s.m; if (m.t === undefined) Object.assign(m, { t: 0, k: 0, px: null });
+      const RATIOS = [[5, 3], [7, 3], [8, 5], [7, 2], [9, 4], [11, 4], [6, 5]];
+      if (event(s, 300)) { m.k = (m.k + 1) % RATIOS.length; tv.clear(); m.px = null; }
+      tv.specks(10);
+      const [R, r] = RATIOS[m.k], d = 0.3 + nrm(s.cv) * 0.9, sc = 44 / (R - r + d * r);
+      for (let n = 0; n < 4; n++) {
+        m.t += 0.045;
+        const t = m.t, x = 60 + sc * ((R - r) * Math.cos(t) + d * r * Math.cos((R - r) / r * t)) * 1.2,
+                       y = 48 + sc * ((R - r) * Math.sin(t) - d * r * Math.sin((R - r) / r * t));
+        if (m.px !== null) tv.line(m.px, m.py, x, y, 1);
+        m.px = x; m.py = y;
+      }
+    } },
+
+  { id: "E", name: "Game of Life",
+    ctl: "CV = speed (frozen to fast). Trig = drop a burst of random cells. It also reseeds itself when it dies out.",
+    desc: "Conway's cellular automaton on a 60×48 grid of 2×2 blocks: patterns grow, blink, glide and die out. On the Nano: about 5–10 generations a second at most.",
+    step(tv, s) {
+      const m = s.m, GW = 60, GH = 48;
+      if (!m.g) { m.g = new Uint8Array(GW * GH); for (let i = 0; i < m.g.length; i++) m.g[i] = Math.random() < 0.3; m.acc = 0; m.still = 0; }
+      const seed = () => { const cx = rnd(GW), cy = rnd(GH); for (let k = 0; k < 60; k++) m.g[((cy + rnd(12) - 6 + GH) % GH) * GW + (cx + rnd(12) - 6 + GW) % GW] = 1; };
+      if (event(s, 240)) seed();
+      m.acc += nrm(s.cv) * 0.4;
+      while (m.acc >= 1) {
+        m.acc -= 1;
+        const g = m.g, n = new Uint8Array(GW * GH); let pop = 0, changed = 0;
+        for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+          let c = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (i || j) c += g[((y + j + GH) % GH) * GW + (x + i + GW) % GW];
+          const v = c === 3 || (c === 2 && g[y * GW + x]) ? 1 : 0; n[y * GW + x] = v; pop += v; changed += v !== g[y * GW + x];
+        }
+        m.g = n; m.still = changed < 6 ? m.still + 1 : 0;
+        if (pop < 30 || m.still > 40) { seed(); seed(); m.still = 0; }
+      }
+      for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) tv.fill(x * 2, y * 2, 2, 2, m.g[y * GW + x]);
+    } },
+
+  { id: "F", name: "Tunnel",
+    ctl: "CV = speed through the tunnel. Trig = the tunnel's shape changes: squares, diamonds, octagons.",
+    desc: "Frames rush out from a centre point that drifts slowly round, so the tunnel bends. Similar in spirit to warp, but made of straight lines instead of circles.",
+    step(tv, s) {
+      const m = s.m; if (m.z === undefined) Object.assign(m, { z: 0, k: 0, t: 0 });
+      if (event(s, 200)) m.k = (m.k + 1) % 3;
+      m.z += 0.008 + nrm(s.cv) * 0.05; m.t += 0.02;
+      tv.clear();
+      const N = [4, 4, 8][m.k], rot = [Math.PI / 4, 0, Math.PI / 8][m.k];
+      for (let i = 0; i < 9; i++) {
+        const f = ((i + m.z * 9) % 9) / 9, sz = 3 + Math.pow(f, 2.2) * 95;
+        const cx = 60 + Math.sin(m.t) * 14 * (1 - f), cy = 48 + Math.cos(m.t * 0.8) * 10 * (1 - f);
+        let px, py;
+        for (let k = 0; k <= N; k++) {
+          const a = rot + k * 2 * Math.PI / N, x = cx + Math.cos(a) * sz * 1.25, y = cy + Math.sin(a) * sz;
+          if (k) tv.line(px, py, x, y, 1); px = x; py = y;
+        }
+      }
+    } },
+
+  { id: "G", name: "Bounce",
+    ctl: "CV = speed. Trig = the shape changes: four-sided, three-sided, or two crossing lines.",
+    desc: "A shape whose corners bounce off the screen edges, each at its own speed, leaving 5 fading echoes behind it, like an old screen saver.",
+    step(tv, s) {
+      const m = s.m;
+      if (!m.p) { m.p = []; for (let i = 0; i < 4; i++) m.p.push({ x: rnd(110) + 5, y: rnd(86) + 5, dx: 0.6 + Math.random(), dy: 0.5 + Math.random() }); m.h = []; m.k = 0; }
+      if (event(s, 200)) m.k = (m.k + 1) % 3;
+      const sp = 0.3 + nrm(s.cv) * 2.6;
+      for (const q of m.p) {
+        q.x += q.dx * sp; q.y += q.dy * sp;
+        if (q.x < 0) { q.x = 0; q.dx = -q.dx; } if (q.x > 119) { q.x = 119; q.dx = -q.dx; }
+        if (q.y < 0) { q.y = 0; q.dy = -q.dy; } if (q.y > 95) { q.y = 95; q.dy = -q.dy; }
+      }
+      if (s.n % 3 === 0) { m.h.unshift(m.p.map(q => [q.x, q.y])); m.h.length = Math.min(m.h.length, 6); }
+      tv.clear();
+      const draw = P => {
+        if (m.k === 0) for (let i = 0; i < 4; i++) tv.line(P[i][0], P[i][1], P[(i + 1) % 4][0], P[(i + 1) % 4][1], 1);
+        else if (m.k === 1) for (let i = 0; i < 3; i++) tv.line(P[i][0], P[i][1], P[(i + 1) % 3][0], P[(i + 1) % 3][1], 1);
+        else { tv.line(P[0][0], P[0][1], P[2][0], P[2][1], 1); tv.line(P[1][0], P[1][1], P[3][0], P[3][1], 1); }
+      };
+      draw(m.p.map(q => [q.x, q.y]));
+      for (const P of m.h.slice(1)) draw(P);
+    } },
+  // ---------------- round 2 ----------------
+  { id: "H", name: "Lightning",
+    ctl: "CV = how jagged and branchy the bolts are. Trig = a strike (with nothing in trig, one about every 2 s).",
+    desc: "A bolt cracks down from the top with forks splitting off, then burns out into the dark.",
+    step(tv, s) {
+      const m = s.m;
+      tv.specks(70);
+      if (event(s, 60) || m.first === undefined) {
+        m.first = 0; tv.clear();
+        const jag = 2 + nrm(s.cv) * 9, br = 0.05 + nrm(s.cv) * 0.25;
+        const bolt = (x, y, len, main) => {
+          for (let k = 0; k < len && y < 95; k++) {
+            const nx = Math.max(1, Math.min(118, x + (Math.random() * 2 - 1) * jag)), ny = y + 3 + rnd(4);
+            tv.line(x, y, nx, ny, 1); if (main) tv.line(x + 1, y, nx + 1, ny, 1);
+            if (main && Math.random() < br) bolt(nx, ny, 3 + rnd(6), false);
+            x = nx; y = ny;
+          }
+        };
+        bolt(20 + rnd(80), 0, 40, true);
+      }
+    } },
+
+  { id: "I", name: "Harmonograph",
+    ctl: "CV = tuning between the two swings (a tiny change makes a whole new figure). Trig = a new push: clears and starts swinging again.",
+    desc: "Two swinging pendulums steer a pen, like the Victorian drawing machine. The swing slowly dies down, so the figure spirals inward, then it starts again.",
+    step(tv, s) {
+      const m = s.m;
+      const start = () => Object.assign(m, { t: 0, px: null, p1: Math.random() * 6, p2: Math.random() * 6 });
+      if (m.t === undefined) start();
+      if (event(s, 600) || Math.exp(-0.004 * m.t * 10) < 0.06) { start(); tv.clear(); }
+      tv.specks(2);
+      const f2 = 1.5 + (nrm(s.cv) - 0.5) * 0.06;
+      for (let k = 0; k < 6; k++) {
+        m.t += 0.05; const t = m.t, a = Math.exp(-0.004 * t * 10);
+        const x = 60 + a * (34 * Math.sin(t + m.p1) + 14 * Math.sin(f2 * 2 * t)),
+              y = 48 + a * (30 * Math.sin(f2 * t + m.p2) + 12 * Math.sin(2.01 * t));
+        if (m.px !== null) tv.line(m.px, m.py, x, y, 1);
+        m.px = x; m.py = y;
+      }
+    } },
+
+  { id: "J", name: "Swarm",
+    ctl: "CV = how fast the leader flies (lazy drift to frantic). Trig = scatter: the swarm bursts apart, then regroups.",
+    desc: "Sixteen specks chase an invisible leader that loops round the screen, swirling like a flock of starlings, each with a short motion streak.",
+    step(tv, s) {
+      const m = s.m;
+      if (!m.b) { m.b = []; for (let i = 0; i < 16; i++) m.b.push({ x: rnd(120), y: rnd(96), vx: 0, vy: 0, k: 0.006 + Math.random() * 0.01 }); m.t = 0; }
+      if (event(s, 180)) for (const b of m.b) { b.vx += (Math.random() * 2 - 1) * 6; b.vy += (Math.random() * 2 - 1) * 6; }
+      m.t += 0.01 + nrm(s.cv) * 0.06;
+      const tx = 60 + Math.sin(m.t * 1.3) * 48, ty = 48 + Math.sin(m.t * 2.1) * 36;
+      tv.clear();
+      for (const b of m.b) {
+        const ox = b.x, oy = b.y;
+        b.vx = (b.vx + (tx - b.x) * b.k + (Math.random() - 0.5) * 0.4) * 0.95;
+        b.vy = (b.vy + (ty - b.y) * b.k + (Math.random() - 0.5) * 0.4) * 0.95;
+        b.x = Math.max(1, Math.min(118, b.x + b.vx)); b.y = Math.max(1, Math.min(94, b.y + b.vy));
+        tv.line(ox, oy, b.x, b.y, 1); tv.fill(b.x, b.y, 2, 2, 1);
+      }
+    } },
+
+  { id: "M", name: "Fractal tree",
+    ctl: "CV = how wide the branches spread (a narrow poplar to a wide oak). Trig = grow a new tree (different random shape).",
+    desc: "A tree that branches 7 times, swaying in the wind; the thin branches sway the most. Worked out fresh each frame (about 130 lines).",
+    step(tv, s) {
+      const m = s.m; if (m.seed === undefined) Object.assign(m, { seed: rnd(9999), t: 0 });
+      if (event(s, 300)) m.seed = rnd(9999);
+      m.t += 0.04;
+      const spread = 0.25 + nrm(s.cv) * 0.6;
+      let r = m.seed; const rand = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; };
+      tv.clear();
+      const br = (x, y, a, len, d) => {
+        const sway = Math.sin(m.t + d * 0.7) * 0.04 * d;
+        const x2 = x + Math.sin(a + sway) * len, y2 = y - Math.cos(a + sway) * len;
+        tv.line(x, y, x2, y2, 1); if (d === 0) tv.line(x + 1, y, x2 + 1, y2, 1);
+        if (d < 7) { const j1 = 0.8 + rand() * 0.4, j2 = 0.8 + rand() * 0.4;
+          br(x2, y2, a - spread * j1, len * (0.66 + rand() * 0.1), d + 1);
+          br(x2, y2, a + spread * j2, len * (0.66 + rand() * 0.1), d + 1); }
+      };
+      br(60, 95, 0, 22, 0);
+    } },
+
+  { id: "N", name: "Raster bars",
+    ctl: "CV = speed of the bounce. Trig = the bars change their spacing (bunched together or spread apart).",
+    desc: "Four glowing bars swing up and down, overlapping as they pass. The glow is done with dot patterns (dithering), since the screen is only black and white. A demo-scene classic.",
+    step(tv, s) {
+      const m = s.m; if (m.t === undefined) Object.assign(m, { t: 0, k: 0 });
+      if (event(s, 200)) m.k = (m.k + 1) % 3;
+      m.t += 0.02 + nrm(s.cv) * 0.1;
+      const gap = [0.35, 0.8, 1.6][m.k];
+      // a bar's rows, top to bottom: how dense each row is (0 none, 1 every 4th dot, 2 every 2nd, 3 solid)
+      const PROFILE = [1, 2, 2, 3, 3, 3, 3, 3, 2, 2, 1];
+      tv.clear();
+      for (let i = 0; i < 4; i++) {
+        const top = Math.round(42 + Math.sin(m.t + i * gap) * 40);
+        for (let j = 0; j < PROFILE.length; j++) {
+          const y = top + j, d = PROFILE[j];
+          for (let x = 0; x < 120; x++) {
+            const on = d === 3 || (d === 2 && (x + y) % 2 === 0) || (d === 1 && (x + 2 * y) % 4 === 0);
+            tv.set(x, y, on ? 1 : 0);
+          }
+        }
+      }
+    } },
+
+  { id: "O", name: "Orbits",
+    ctl: "CV = speed of time (the inner moons always go faster). Trig = add a moon (2 to 5, then back to 2).",
+    desc: "A small sun with moons circling it on tilted orbits, each leaving a dotted trail that fades behind it.",
+    step(tv, s) {
+      const m = s.m; if (m.t === undefined) Object.assign(m, { t: 0, n: 3 });
+      if (event(s, 300)) { m.n = m.n >= 5 ? 2 : m.n + 1; tv.clear(); m.o = []; }
+      m.t += 0.01 + nrm(s.cv) * 0.08;
+      tv.specks(40);
+      tv.fill(55, 43, 11, 11, 0);
+      for (let r = 0; r <= 4; r++) tv.circle(60, 48, r, 1);
+      for (let i = 0; i < m.n; i++) {
+        const R = 14 + i * 9, w = 3 / Math.pow(R / 14, 1.5), a = m.t * w + i * 2.1;
+        const x = 60 + Math.cos(a) * R * 1.2, y = 48 + Math.sin(a) * R * (0.55 + 0.1 * i);
+        const o = m.o && m.o[i]; if (o) { tv.fill(o[0] - 1, o[1] - 1, 3, 3, 0); tv.set(o[0], o[1], 1); }  // old spot -> one trail dot
+        tv.fill(x - 1, y - 1, 3, 3, 1); (m.o = m.o || [])[i] = [Math.round(x), Math.round(y)];
+      }
+    } },
+  // ---------------- round 3 ----------------
+  { id: "P", name: "Polar trace",
+    ctl: "CV = the radius, recorded as it goes: the last 64 readings go round the circle. Trig = petals: 1, 3 or 5 copies of the trace round the circle.",
+    desc: "Like an oscilloscope bent into a circle: the CV's recent past is drawn as a closed loop that slowly turns, so an LFO becomes a flower or a cog.",
+    step(tv, s) {
+      const m = s.m, N = 64; if (!m.h) Object.assign(m, { h: new Array(N).fill(s.cv), i: 0, k: 0, rot: 0 });
+      if (event(s, 240)) m.k = (m.k + 1) % 3;
+      m.i = (m.i + 1) % N; m.h[m.i] = s.cv; m.rot += 0.01;
+      const rep = [1, 3, 5][m.k];
+      tv.clear();
+      let fx, fy, px, py;
+      for (let j = 0; j <= N; j++) {
+        const idx = Math.floor(((j * rep) % N + N) % N), v = m.h[(m.i - idx + N) % N];
+        const a = m.rot + j * 2 * Math.PI / N, r = 6 + nrm(v) * 38;
+        const x = 60 + Math.cos(a) * r * 1.2, y = 48 + Math.sin(a) * r;
+        if (j) tv.line(px, py, x, y, 1); px = x; py = y;
+      }
+      tv.circle(60, 48, 2, 1);
+    } },
+
+  { id: "R", name: "Moiré fans",
+    ctl: "CV = how many lines in each fan (sparse to dense: denser makes stronger moiré). Trig = the fans swap to the sides.",
+    desc: "Two fans of straight lines spread from two points drifting round the screen. Where they cross, shimmering interference patterns appear and slide around.",
+    step(tv, s) {
+      const m = s.m; if (m.t === undefined) Object.assign(m, { t: 0, k: 0 });
+      if (event(s, 240)) m.k ^= 1;
+      m.t += 0.012;
+      const step = Math.round(10 - nrm(s.cv) * 7);          // 10 .. 3 px between line ends
+      const ax = 60 + Math.sin(m.t * 1.1) * 50, ay = 48 + Math.sin(m.t * 1.7) * 40,
+            bx = 60 + Math.sin(m.t * 0.9 + 2) * 50, by = 48 + Math.sin(m.t * 1.3 + 1) * 40;
+      tv.clear();
+      if (!m.k) { for (let x = 0; x < 120; x += step) { tv.line(ax, ay, x, 95, 1); tv.line(bx, by, x, 0, 1); } }
+      else      { for (let y = 0; y < 96; y += step)  { tv.line(ax, ay, 119, y, 1); tv.line(bx, by, 0, y, 1); } }
+    } },
+
+  { id: "S", name: "Rule automaton",
+    ctl: "CV = the rule (each one makes its own texture: triangles, chaos, crystals). Trig = reseed: one dot, then a random row.",
+    desc: "A one-row cellular automaton: each new row at the bottom is worked out from the row above with a simple rule, and the picture scrolls up. Very cheap for the Nano (one row of memory).",
+    step(tv, s) {
+      const m = s.m, RULES = [90, 30, 150, 110, 45, 73, 105, 18, 126, 57, 22, 60];
+      if (!m.row) { m.row = new Uint8Array(120); m.row[60] = 1; m.k = 0; }
+      if (event(s, 300)) { m.row.fill(0); if (m.k ^= 1) for (let i = 0; i < 120; i++) m.row[i] = Math.random() < 0.5; else m.row[60] = 1; }
+      const rule = RULES[Math.min(RULES.length - 1, Math.floor(nrm(s.cv) * RULES.length))];
+      const n = new Uint8Array(120);
+      for (let i = 0; i < 120; i++) n[i] = (rule >> ((m.row[(i + 119) % 120] << 2) | (m.row[i] << 1) | m.row[(i + 1) % 120])) & 1;
+      m.row = n;
+      tv.p.copyWithin(0, 120);                               // everything up 1 row
+      for (let i = 0; i < 120; i++) tv.set(i, 95, n[i]);
+    } },
+
+  { id: "T", name: "Sand",
+    ctl: "CV = where the spout pours from (left to right). Trig = the floor opens and the pile slides away (it also does this by itself when the pile gets too high).",
+    desc: "Grains pour from a spout and tumble down, piling up into dunes that slide and settle. Each grain falls straight down, or slips to one side if there's room.",
+    step(tv, s) {
+      const m = s.m; if (!m.g) Object.assign(m, { g: [], drain: 0 });
+      const sx = 4 + Math.round(nrm(s.cv) * 111);
+      if (s.trig || m.full) { m.drain = 100; m.full = false; }
+      if (m.drain > 0) { m.drain--; tv.p.copyWithin(120, 0, 120 * 95); tv.p.fill(0, 0, 120); m.g = []; return; }
+      for (let k = 0; k < 3; k++) if (m.g.length < 60) { const x = sx + rnd(3) - 1; if (!tv.get(x, 0)) { m.g.push([x, 0]); tv.set(x, 0, 1); } }
+      for (let r = 0; r < 4; r++) m.g = m.g.filter(q => {
+        const [x, y] = q; if (y >= 95) return false;
+        const d = rnd(2) ? 1 : -1;
+        for (const nx of [x, x + d, x - d]) if (nx >= 0 && nx < 120 && !tv.get(nx, y + 1)) { tv.set(x, y, 0); tv.set(nx, y + 1, 1); q[0] = nx; q[1] = y + 1; return true; }
+        if (y < 14) m.full = true;
+        return false;                                         // stuck: it settles into the pile
+      });
+    } },
+
+  { id: "U", name: "Ribbon",
+    ctl: "CV = the twist between the two ends (flat band to twisted ribbon). Trig = a new figure (different loop shapes).",
+    desc: "A line whose two ends trace different looping paths, with its last few positions left behind as echoes, so it sweeps out a twisting ribbon.",
+    step(tv, s) {
+      const m = s.m; if (m.t === undefined) Object.assign(m, { t: 0, k: 0, h: [] });
+      const SETS = [[2, 3, 3, 2], [1, 2, 3, 1], [3, 4, 2, 5], [2, 5, 4, 3]];
+      if (event(s, 300)) m.k = (m.k + 1) % SETS.length;
+      m.t += 0.012;
+      const [a1, b1, a2, b2] = SETS[m.k], tw = nrm(s.cv) * 2.5, t = m.t;
+      const L = [60 + Math.sin(a1 * t) * 55, 48 + Math.sin(b1 * t + 0.5) * 44, 60 + Math.sin(a2 * t + tw) * 55, 48 + Math.sin(b2 * t + tw + 1) * 44];
+      if (s.n % 2 === 0) { m.h.unshift(L); m.h.length = Math.min(m.h.length, 14); }
+      tv.clear();
+      for (const [x1, y1, x2, y2] of m.h) tv.line(x1, y1, x2, y2, 1);
+    } },
+
+  { id: "W", name: "Flames",
+    ctl: "CV = how high the flames reach. Trig = a flare: the fire leaps up for a moment.",
+    desc: "A 1-bit fire: the bottom row burns at random and each row above takes its heat from just below, drifting and dying out as it rises, so flickering tongues of flame lick upward.",
+    step(tv, s) {
+      const m = s.m; if (m.flare === undefined) m.flare = 0;
+      if (event(s, 240)) m.flare = 12;
+      if (m.flare > 0) m.flare--;
+      const keep = 0.90 + nrm(s.cv) * 0.085 + (m.flare ? 0.012 : 0);
+      for (let y = 0; y < 95; y++) for (let x = 0; x < 120; x++) {
+        const src = tv.get(Math.min(119, Math.max(0, x + rnd(3) - 1)), y + 1);
+        tv.set(x, y, src && Math.random() < keep ? 1 : 0);
+      }
+      for (let x = 0; x < 120; x++) tv.set(x, 95, Math.random() < (m.flare ? 0.95 : 0.7) ? 1 : 0);
+    } },
+];
+
+
+return PATTERNS; })();
+
+const CYBER = (() => {
+const rnd = n => (Math.random() * n) | 0;
+const nrm = cv => Math.min(1, Math.max(0, (cv - 26) / 28));     // 26..54 -> 0..1, clamped
+
+// trig, or on its own: after 2 s with no trig, an event every `every` frames
+function event(s, every) {
+  if (s.trig) { s.m.idle = 0; return true; }
+  s.m.idle = (s.m.idle || 0) + 1;
+  return s.m.idle > 60 && s.m.idle % every === 0;
+}
+
+// ---------- 3D shapes ----------
+const SHAPES = [
+  { name: "cube", v: [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],
+    e: [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]] },
+  { name: "pyramid", v: [[0,-1.3,0],[-1,0.8,-1],[1,0.8,-1],[1,0.8,1],[-1,0.8,1]],
+    e: [[0,1],[0,2],[0,3],[0,4],[1,2],[2,3],[3,4],[4,1]] },
+  { name: "octahedron", v: [[0,-1.5,0],[0,1.5,0],[-1.5,0,0],[1.5,0,0],[0,0,-1.5],[0,0,1.5]],
+    e: [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]] },
+  { name: "star", v: [[0,0,0],[0,-1.6,0],[0,1.6,0],[-1.6,0,0],[1.6,0,0],[0,0,-1.6],[0,0,1.6],[1,1,1],[-1,-1,-1],[1,-1,1],[-1,1,-1]],
+    e: [[0,1],[0,2],[0,3],[0,4],[0,5],[0,6],[0,7],[0,8],[0,9],[0,10]] },
+];
+
+// ---------- extras for the cyber set ----------
+TV.prototype.rect = function (x, y, w, h, c) { this.line(x, y, x + w - 1, y, c); this.line(x, y + h - 1, x + w - 1, y + h - 1, c); this.line(x, y, x, y + h - 1, c); this.line(x + w - 1, y, x + w - 1, y + h - 1, c); };
+TV.prototype.ellipse = function (cx, cy, rx, ry, c, a0 = 0, a1 = 2 * Math.PI, dash = 0) {
+  const n = Math.max(16, Math.round((rx + ry) * 1.2)); let px, py;
+  for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * k / n, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+    if (k && (!dash || (k % dash) < dash / 2)) this.line(px, py, x, y, c); px = x; py = y; } };
+TV.prototype.dotted = function (x0, y0, x1, y1, c) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) | 0;
+  for (let k = 0; k <= n; k += 2) this.set(x0 + (x1 - x0) * k / (n || 1), y0 + (y1 - y0) * k / (n || 1), c); };
+// a 3x5 pixel font: hex digits plus > (on the Nano this would be a small table in flash, like the menu number)
+const FONT = { "0":"111101101101111","1":"010110010010111","2":"111001111100111","3":"111001111001111","4":"101101111001001",
+  "5":"111100111001111","6":"111100111101111","7":"111001001001001","8":"111101111101111","9":"111101111001111",
+  "A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110","E":"111100110100111",
+  "F":"111100110100100",">":"100010001010100","#":"101111101111101" };
+TV.prototype.text = function (x, y, str, c = 1) { for (const ch of str) { const g = FONT[ch];
+  if (g) for (let i = 0; i < 15; i++) if (g[i] === "1") this.set(x + i % 3, y + (i / 3 | 0), c); x += 4; } };
+const HEX = "0123456789ABCDEF", hex = n => { let s = ""; for (let i = 0; i < n; i++) s += HEX[rnd(16)]; return s; };
+// corner brackets
+function brackets(tv, x, y, w, h, L) { const r = x + w - 1, b = y + h - 1;
+  tv.line(x, y, x + L, y, 1); tv.line(x, y, x, y + L, 1); tv.line(r, y, r - L, y, 1); tv.line(r, y, r, y + L, 1);
+  tv.line(x, b, x + L, b, 1); tv.line(x, b, x, b - L, 1); tv.line(r, b, r - L, b, 1); tv.line(r, b, r, b - L, 1); }
+// a small glyph in an unknown script (from a seed), for the neon signs
+function glyph(tv, x, y, seed) { let r = seed; const R = () => (r = (r * 1103515245 + 12345) & 0x7fffffff) % 100;
+  for (let k = 0; k < 3; k++) { const a = R() % 4, b = R() % 4; tv.line(x + a, y + (R() % 5), x + b, y + (R() % 5), 1); } }
+
+const PATTERNS = [
+  { id: "2", name: "Cyberspace",
+    ctl: "CV = flying speed over the grid. Trig = data packets fire down the grid lanes, and the construct is kicked round.",
+    desc: "The grid rushing towards you to the horizon, a spinning wire construct floating above it inside a rotating ICE ring.",
+    step(tv, s) {
+      const m = s.m; if (m.ph === undefined) Object.assign(m, { ph: 0, a: 0, kick: 0, pk: [], hx: [hex(6), hex(6), hex(6)] });
+      if (event(s, 120)) { m.kick = 0.4; for (let k = 0; k < 3; k++) m.pk.push({ lane: rnd(9) - 4, f: 0 }); }
+      m.ph = (m.ph + 0.01 + nrm(s.cv) * 0.08) % 1; m.kick *= 0.9; m.a += 0.03 + m.kick;
+      tv.clear();
+      const hy = 44;
+      tv.line(0, hy, 119, hy, 1);
+      for (let i = 0; i < 7; i++) { const d = (i + 1 - m.ph); if (d <= 0) continue; const y = hy + 4 + 48 / (d * d * 0.5 + 0.5); if (y < 96) tv.line(0, y, 119, y, 1); }
+      for (let k = -4; k <= 4; k++) tv.line(60 + k * 4, hy, 60 + k * 40, 95, 1);
+      for (const p of m.pk) { p.f += 0.02 + p.f * 0.08; const x = 60 + p.lane * (4 + 36 * p.f), y = hy + 51 * p.f; tv.fill(x - 1, y - 1, 3, 3, 1); }
+      m.pk = m.pk.filter(p => p.f < 1);
+      // the construct: an octahedron
+      const V = [[0, -1.4, 0], [0, 1.4, 0], [-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]], E = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,3],[3,4],[4,5],[5,2]];
+      const P = V.map(([x, y, z]) => { const X = x * Math.cos(m.a) - z * Math.sin(m.a), Z = x * Math.sin(m.a) + z * Math.cos(m.a), f = 13 / (1 + Z * 0.15); return [60 + X * f, 24 + y * f]; });
+      for (const [i, j] of E) tv.line(P[i][0], P[i][1], P[j][0], P[j][1], 1);
+      tv.ellipse(60, 26, 28, 6, 1, m.a * 0.5, m.a * 0.5 + 2 * Math.PI, 6);           // ICE ring, dashed and turning
+    } },
+
+  { id: "3", name: "Optic",
+    ctl: "CV = the aperture (iris small to wide open). Trig = a target lock: brackets snap onto a new spot and blink.",
+    desc: "An android's eye view: tick ring, turning arcs, an aperture that opens and closes, corner reticles and a little live trace of the CV.",
+    step(tv, s) {
+      const m = s.m; if (m.t === undefined) Object.assign(m, { t: 0, lock: null, h: new Array(28).fill(s.cv), hx: [hex(4), hex(4), hex(4), hex(4)] });
+      if (event(s, 90)) m.lock = { x: 6 + rnd(90), y: 6 + rnd(70), s: 22 };
+      m.t += 0.03; m.h.shift(); m.h.push(s.cv);
+      tv.clear();
+      const cx = 60, cy = 46;
+      for (let k = 0; k < 36; k++) { const a = k * Math.PI / 18, r1 = k % 3 ? 33 : 31; tv.line(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1, cx + Math.cos(a) * 35, cy + Math.sin(a) * 35, 1); }
+      tv.ellipse(cx, cy, 40, 40, 1, m.t, m.t + 1.6); tv.ellipse(cx, cy, 40, 40, 1, m.t + Math.PI, m.t + Math.PI + 1.0);
+      tv.ellipse(cx, cy, 26, 26, 1);
+      const ap = 5 + nrm(s.cv) * 15, rot = m.t * 0.5; let px, py;
+      for (let k = 0; k <= 6; k++) { const a = rot + k * Math.PI / 3, x = cx + Math.cos(a) * ap, y = cy + Math.sin(a) * ap;
+        if (k) tv.line(px, py, x, y, 1); if (k < 6) tv.line(x, y, cx + Math.cos(a + 0.6) * 26, cy + Math.sin(a + 0.6) * 26, 1); px = x; py = y; }
+      tv.line(cx - 46, cy, cx - 38, cy, 1); tv.line(cx + 38, cy, cx + 46, cy, 1);
+      brackets(tv, 18, 6, 84, 82, 5);
+      if (m.lock) { const L = m.lock; if (L.s > 9) L.s -= 1.5; if (L.s > 9 || (s.n >> 2) % 2) brackets(tv, L.x, L.y, L.s, L.s, 3); }
+      let qy; m.h.forEach((v, i) => { const y = 92 - nrm(v) * 10; if (i) tv.line(1 + (i - 1) * 1.2, qy, 1 + i * 1.2, y, 1); qy = y; });
+    } },
+
+  { id: "4", name: "Terminal",
+    ctl: "CV = typing speed. Trig = a glitch: the screen tears sideways for a moment and a line types in at once.",
+    desc: "A hacker's terminal: lines of hex type themselves in after a > prompt, scroll up when the screen fills, with a blinking block cursor.",
+    step(tv, s) {
+      const m = s.m; if (!m.lines) Object.assign(m, { lines: [], cur: "", target: hex(8 + rnd(12)), acc: 0, tear: 0 });
+      const newline = () => { m.lines.push(m.cur); if (m.lines.length > 11) m.lines.shift(); m.cur = ""; m.target = (rnd(3) ? "" : "#") + hex(6 + rnd(17)); };
+      if (event(s, 150)) { m.cur = m.target; newline(); m.tear = 5; }
+      m.acc += 0.1 + nrm(s.cv) * 1.4;
+      while (m.acc >= 1) { m.acc -= 1; if (m.cur.length < m.target.length) m.cur += m.target[m.cur.length]; else if (rnd(6) === 0) newline(); }
+      tv.clear();
+      tv.line(0, 6, 119, 6, 1); tv.text(2, 0, "F00D"); tv.text(100, 0, hex(3).slice(0, 1) + "77");
+      const all = [...m.lines, m.cur];
+      all.forEach((l, i) => { const y = 9 + i * 7; tv.text(1, y, ">"); tv.text(6, y, l.slice(0, 28)); });
+      const cy = 9 + (all.length - 1) * 7, cx = 6 + Math.min(28, m.cur.length) * 4;
+      if ((s.n >> 3) % 2) tv.fill(cx, cy, 3, 5, 1);
+      if (m.tear > 0) { m.tear--; for (let k = 0; k < 4; k++) { const y0 = rnd(90), hh = 2 + rnd(6), dx = rnd(30) - 15;
+        for (let y = y0; y < Math.min(96, y0 + hh); y++) { const row = tv.p.slice(y * 120, y * 120 + 120); for (let x = 0; x < 120; x++) tv.p[y * 120 + x] = row[(x - dx + 120) % 120]; } } }
+    } },
+
+  { id: "5", name: "Network",
+    ctl: "CV = how fast packets hop between nodes. Trig = own a node: it fills in and a ring pulses out. When all are owned, a new network (star, ring or mesh).",
+    desc: "A network map: nodes and links, packets hopping along the links, nodes taken over one by one.",
+    step(tv, s) {
+      const m = s.m;
+      const build = () => { const N = 11, kind = rnd(3); m.nodes = []; m.links = [];
+        for (let i = 0; i < N; i++) { const a = i * 2 * Math.PI / N + Math.random() * 0.3, r = kind === 1 ? 38 : 12 + rnd(30);
+          m.nodes.push({ x: 60 + Math.cos(a) * r * 1.3, y: 48 + Math.sin(a) * r * 0.95, own: false, ring: 0 }); }
+        if (kind === 0) { m.nodes[0].x = 60; m.nodes[0].y = 48; for (let i = 1; i < N; i++) m.links.push([0, i]); for (let i = 1; i < N; i += 3) m.links.push([i, i + 1 < N ? i + 1 : 1]); }
+        else if (kind === 1) { for (let i = 0; i < N; i++) m.links.push([i, (i + 1) % N]); m.links.push([0, 5], [3, 8]); }
+        else { for (let i = 0; i < N; i++) { m.links.push([i, (i + 1) % N]); m.links.push([i, (i + 3 + rnd(4)) % N]); } }
+        m.pk = []; for (let k = 0; k < 5; k++) m.pk.push({ l: rnd(m.links.length), f: Math.random(), d: 1 }); };
+      if (!m.nodes) build();
+      if (event(s, 60)) { const free = m.nodes.filter(n => !n.own); if (!free.length) build(); else { const n = free[rnd(free.length)]; n.own = true; n.ring = 1; } }
+      tv.clear();
+      for (const [a, b] of m.links) { const A = m.nodes[a], B = m.nodes[b]; (A.own && B.own ? tv.line : tv.dotted).call(tv, A.x, A.y, B.x, B.y, 1); }
+      for (const n of m.nodes) {
+        tv.fill(n.x - 2, n.y - 2, 5, 5, 0); tv.circle(n.x, n.y, 2, 1); if (n.own) tv.fill(n.x - 1, n.y - 1, 3, 3, 1);
+        if (n.ring) { tv.circle(n.x, n.y, 3 + n.ring, 1); n.ring += 0.5; if (n.ring > 10) n.ring = 0; }
+      }
+      for (const p of m.pk) { p.f += (0.01 + nrm(s.cv) * 0.06);
+        if (p.f >= 1) { p.f = 0; p.l = rnd(m.links.length); }
+        const [a, b] = m.links[p.l], A = m.nodes[a], B = m.nodes[b];
+        tv.fill(A.x + (B.x - A.x) * p.f - 1, A.y + (B.y - A.y) * p.f - 1, 2, 2, 1); }
+      const own = m.nodes.filter(n => n.own).length; tv.text(2, 2, own.toString(16).toUpperCase()); tv.text(10, 2, "B"); 
+    } },
+
+  { id: "6", name: "Circuit board",
+    ctl: "CV = how fast the pulses race. Trig = a burst: every trace fires at once.",
+    desc: "A chip in the middle of a board, traces running out from it with 45° bends to little pads and smaller chips. The traces are dotted; pulses of light race along them.",
+    step(tv, s) {
+      const m = s.m;
+      if (!m.tr) { m.tr = []; const sides = [[0,-1],[0,1],[-1,0],[1,0]];
+        for (let i = 0; i < 12; i++) { const [dx, dy] = sides[i % 4], off = (rnd(5) - 2) * 4;
+          let x = 60 + dx * 14 + (dy ? off : 0), y = 48 + dy * 11 + (dx ? off : 0); const pts = [[x, y]];
+          let hx = dx, hy = dy;
+          for (let k = 0; k < 4; k++) { const L = 5 + rnd(14); x += hx * L; y += hy * L;
+            x = Math.max(3, Math.min(116, x)); y = Math.max(3, Math.min(92, y)); pts.push([x, y]);
+            if (rnd(2)) { if (hx && !hy) hy = rnd(2) ? 1 : -1; else if (hy && !hx) hx = rnd(2) ? 1 : -1; } else { if (hx && hy) rnd(2) ? hx = 0 : hy = 0; } }
+          const segs = []; let len = 0; for (let k = 1; k < pts.length; k++) { const l = Math.hypot(pts[k][0] - pts[k-1][0], pts[k][1] - pts[k-1][1]); segs.push(l); len += l; }
+          m.tr.push({ pts, segs, len, p: -1 }); } }
+      if (event(s, 120)) for (const t of m.tr) t.p = 0;
+      for (const t of m.tr) if (t.p < 0 && rnd(80) === 0) t.p = 0;
+      tv.clear();
+      const at = (t, d) => { for (let k = 0; k < t.segs.length; k++) { if (d <= t.segs[k]) { const f = d / t.segs[k], a = t.pts[k], b = t.pts[k + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; } d -= t.segs[k]; } return t.pts[t.pts.length - 1]; };
+      for (const t of m.tr) {
+        for (let k = 1; k < t.pts.length; k++) tv.dotted(t.pts[k-1][0], t.pts[k-1][1], t.pts[k][0], t.pts[k][1], 1);
+        const e = t.pts[t.pts.length - 1]; tv.circle(e[0], e[1], 1, 1);
+        if (t.p >= 0) { t.p += 0.5 + nrm(s.cv) * 3; const [ax, ay] = at(t, Math.max(0, t.p - 7)), [bx, by] = at(t, Math.min(t.len, t.p));
+          tv.line(ax, ay, bx, by, 1); if (t.p > t.len + 7) t.p = -1; }
+      }
+      tv.fill(46, 37, 29, 23, 0); tv.rect(46, 37, 29, 23, 1); tv.rect(48, 39, 25, 19, 1);
+      for (let k = 0; k < 6; k++) { tv.set(49 + k * 4, 35, 1); tv.set(49 + k * 4, 36, 1); tv.set(49 + k * 4, 60, 1); tv.set(49 + k * 4, 61, 1); }
+      tv.text(52, 46, "1337");
+    } },
+
+  { id: "7", name: "Radar scope",
+    ctl: "CV = sweep speed. Trig = new contacts appear (3 at a time, up to 14).",
+    desc: "A radar screen: range rings, cross hairs, a sweeping beam with an afterglow. Contacts light up as the beam passes them, then fade until the next sweep.",
+    step(tv, s) {
+      const m = s.m; if (m.a === undefined) { m.a = 0; m.b = []; for (let k = 0; k < 6; k++) m.b.push({ a: Math.random() * 6.28, r: 8 + rnd(34), t: 0 }); }
+      if (event(s, 240)) { for (let k = 0; k < 3; k++) m.b.push({ a: Math.random() * 6.28, r: 8 + rnd(34), t: 0 }); if (m.b.length > 14) m.b.splice(0, m.b.length - 14); }
+      const da = 0.02 + nrm(s.cv) * 0.12, old = m.a; m.a = (m.a + da) % (2 * Math.PI);
+      tv.clear();
+      const cx = 60, cy = 48;
+      for (const r of [15, 30, 45]) tv.ellipse(cx, cy, r, r, 1, 0, 2 * Math.PI, r === 45 ? 0 : 4);
+      tv.dotted(cx - 45, cy, cx + 45, cy, 1); tv.dotted(cx, cy - 45, cx, cy + 45, 1);
+      for (let k = 0; k < 6; k++) { const a = m.a - k * 0.05; (k ? tv.dotted : tv.line).call(tv, cx, cy, cx + Math.cos(a) * 45, cy + Math.sin(a) * 45, 1); }
+      for (const b of m.b) {
+        const d = ((m.a - b.a) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); if (d < da + 0.001) b.t = 60;
+        if (b.t > 0) { b.t--; const x = cx + Math.cos(b.a) * b.r, y = cy + Math.sin(b.a) * b.r;
+          if (b.t > 20) tv.fill(x - 1, y - 1, 3, 3, 1); else if (b.t % 4 < 2) tv.set(x, y, 1); }
+      }
+      tv.text(2, 2, (m.b.length).toString(16).toUpperCase());
+    } },
+
+  { id: "8", name: "Orbit globe",
+    ctl: "CV = how fast the globe spins. Trig = uplink: a beam links a point on the ground to a satellite and blinks.",
+    desc: "A turning wireframe globe with satellites circling it.",
+    step(tv, s) {
+      const m = s.m; if (m.r === undefined) Object.assign(m, { r: 0, t: 0, up: 0, sat: 0 });
+      if (event(s, 150)) { m.up = 40; m.sat = rnd(2); m.lon = Math.random() * 6.28; }
+      m.r += 0.005 + nrm(s.cv) * 0.04; m.t += 0.02;
+      tv.clear();
+      const cx = 60, cy = 50, R = 28;
+      tv.ellipse(cx, cy, R, R, 1);
+      for (const lat of [-0.6, 0, 0.6]) { const y = cy + Math.sin(lat) * R, rx = Math.cos(lat) * R; tv.ellipse(cx, y, rx, rx * 0.22, 1, 0, Math.PI); tv.ellipse(cx, y, rx, rx * 0.22, 1, Math.PI, 2 * Math.PI, 4); }
+      for (let k = 0; k < 3; k++) { const lon = m.r + k * Math.PI / 3; tv.ellipse(cx, cy, Math.abs(Math.cos(lon)) * R, R, 1); }
+      const orbits = [[52, 12, 1.0], [46, 22, -0.7]];
+      const sats = orbits.map(([rx, ry, sp], i) => { 
+        const a = m.t * sp + i * 2, x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+        tv.fill(x - 1, y - 1, 3, 3, 1); tv.line(x - 4, y, x - 2, y, 1); tv.line(x + 2, y, x + 4, y, 1); return [x, y]; });
+      if (m.up > 0) { m.up--; if ((m.up >> 2) % 2) { const g = [cx + Math.cos(m.lon + m.r) * R * 0.6, cy - R * 0.3]; tv.line(g[0], g[1], sats[m.sat][0], sats[m.sat][1], 1); tv.circle(g[0], g[1], 2, 1); } }
+    } },
+];
+
+
+return PATTERNS; })();
+
+const VECTOR = (() => {
+const rnd = n => (Math.random() * n) | 0;
+
+// CV (0..63) -> 0..1, with 26..54 as the whole range (clamped), like Landing now
+const nrm = cv => Math.min(1, Math.max(0, (cv - 26) / 28));
+const sx = cv => 2 + Math.round(nrm(cv) * 115);   // x 2..117
+const sy = cv => 2 + Math.round(nrm(cv) * 91);    // y 2..93
+
+// trig, plus the "keeps going on its own" clock for B-F: after 60 frames (2 s) with no trig, step every 8 frames
+function step(s) {
+  if (s.trig) { s.m.idle = 0; return true; }
+  s.m.idle = (s.m.idle || 0) + 1;
+  return s.m.idle > 60 && s.m.idle % 8 === 0;
+}
+
+// ---------- the patterns ----------
+const PATTERNS = [
+  { id: "A", name: "vecteurY (now)",
+    desc: "Pattern 20 as coded. Each trig only moves one step through a 4-step cycle: x1=x2, y1=y2, x2 = CV, y2 = CV. A line is drawn only on every 4th trig. CV is doubled (0–126), so with your LFO both ends sit at 52–108, in the bottom-right corner, and y can go past the bottom of the screen. Lines are never erased.",
+    step(tv, s) {
+      const m = s.m; if (m.mode === undefined) Object.assign(m, { mode: 0, x1: 0, y1: 0, x2: 0, y2: 0 });
+      if (s.trig) m.mode++;
+      switch (m.mode) {                     // runs every pass, like the code (its "has it changed?" check is commented out)
+        default: m.mode = 0; tv.line(m.x1, m.y1, m.x2, m.y2, 1);   // falls through
+        case 1: m.mode = 1; m.x1 = m.x2; break;
+        case 2: m.y1 = m.y2; break;
+        case 3: m.x2 = s.cv * 2; break;
+        case 4: m.y2 = s.cv * 2;
+      }
+    } },
+
+  { id: "B", name: "Return map",
+    desc: "The fixed vecteurY: one line on every trig. Each new point is (CV now, CV at the last trig), joined to the last point. A clocked LFO draws a spinning star or polygon: the clock rate against the LFO rate sets how many points it has. Square makes a box, random makes a scribble. Old lines fade out slowly.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { last: s.cv, px: 60, py: 48 });
+      tv.specks(24);
+      if (step(s)) {
+        const x = sx(s.cv), y = sy(m.last);
+        tv.line(m.px, m.py, x, y, 1);
+        m.px = x; m.py = y; m.last = s.cv;
+      }
+    } },
+
+  { id: "C", name: "Circuit trace (on the module now)",
+    desc: "The original idea made to work: trigs take turns between a sideways move (x = CV) and an up-down move (y = CV), so the pen draws right-angle traces like a circuit board. A small square marks each corner. It fades slowly; holding a steady CV makes long straight runs.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { px: 60, py: 48, h: true });
+      tv.specks(54);
+      if (step(s)) {
+        let x = m.px, y = m.py;
+        if (m.h) x = sx(s.cv); else y = sy(s.cv);
+        tv.line(m.px, m.py, x, y, 1);
+        tv.fill(x - 1, y - 1, 3, 3, 1);     // a pad at the corner
+        m.px = x; m.py = y; m.h = !m.h;
+      }
+    } },
+
+  { id: "C2", name: "Circuit trace: wander",
+    desc: "Each trig the pen turns (sideways, then up-down) in a random direction. CV sets how far it goes: low CV = short hops, high CV = long runs. It turns back at the edges. About 1 trig in 8 lifts the pen and starts a new trace somewhere else on the screen.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { px: 60, py: 48, h: true });
+      tv.specks(54);
+      if (step(s)) {
+        if (rnd(8) === 0) {                                   // jump: a new trace somewhere else
+          m.px = 2 + rnd(116); m.py = 2 + rnd(92);
+          tv.fill(m.px - 1, m.py - 1, 3, 3, 1);
+        } else {
+          const len = 6 + Math.round(nrm(s.cv) * 40) + rnd(8);   // 6..53 px
+          let d = rnd(2) ? len : -len, x = m.px, y = m.py;
+          if (m.h) { if (x + d < 2 || x + d > 117) d = -d; x = Math.min(117, Math.max(2, x + d)); }
+          else     { if (y + d < 2 || y + d > 93)  d = -d; y = Math.min(93,  Math.max(2, y + d)); }
+          tv.line(m.px, m.py, x, y, 1);
+          tv.fill(x - 1, y - 1, 3, 3, 1);
+          m.px = x; m.py = y; m.h = !m.h;
+        }
+      }
+    } },
+
+  { id: "C3", name: "Circuit trace: CV + random",
+    desc: "Like C (CV still picks where each move ends), but every trig adds a random offset of up to ±40 px, wrapped round the screen. The traces still follow the LFO's rhythm and shape, but land all over the screen instead of along the diagonal.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { px: 60, py: 48, h: true });
+      tv.specks(54);
+      if (step(s)) {
+        let x = m.px, y = m.py;
+        if (m.h) x = 2 + ((sx(s.cv) - 2 + rnd(81) - 40 + 116) % 116);
+        else     y = 2 + ((sy(s.cv) - 2 + rnd(81) - 40 + 92) % 92);
+        tv.line(m.px, m.py, x, y, 1);
+        tv.fill(x - 1, y - 1, 3, 3, 1);
+        m.px = x; m.py = y; m.h = !m.h;
+      }
+    } },
+
+  { id: "D", name: "Phase loop",
+    desc: "Draws every frame with no trig needed: point = (CV now, CV a moment ago), so a sine LFO traces an oval and a triangle makes a diamond. It works like an X/Y scope with one input. The tail is the last 40 frames, redrawn each frame. Each trig changes the 'moment ago' (4, 8, 12, then 20 frames), which turns the oval from a thin line into a round loop. Best with slow trigs, or none.",
+    step(tv, s) {
+      const m = s.m, N = 64, T = 40;
+      if (!m.h) Object.assign(m, { h: new Array(N).fill(s.cv), i: 0, k: 1, ks: [4, 8, 12, 20] });
+      if (s.trig) m.k = (m.k + 1) % 4;
+      m.i = (m.i + 1) % N; m.h[m.i] = s.cv;
+      const d = m.ks[m.k], h = m.h, at = j => h[((m.i - j) % N + N) % N];
+      const pt = j => [sx(at(j)), sy(at(j + d))];
+      tv.clear();                           // on the module: wait for the frame gap, then clear + draw
+      for (let j = 0; j < T; j++) { const [ax, ay] = pt(j + 1), [bx, by] = pt(j); tv.line(ax, ay, bx, by, 1); }
+      const [hx, hy] = pt(0); tv.fill(hx - 1, hy - 1, 3, 3, 1);   // the pen
+    } },
+
+  { id: "E", name: "Radar",
+    desc: "A line spins from the centre like a radar sweep, and CV sets its length. The last 12 positions stay lit as an afterglow; older ones are erased. Each trig reverses the spin. Out at the rim it leaves a dot that fades slowly, so CV leaves a ring-shaped trace.",
+    step(tv, s) {
+      const m = s.m, T = 12; if (!m.hist) Object.assign(m, { a: 0, dir: 1, hist: [] });
+      if (s.trig) m.dir = -m.dir;
+      tv.specks(10);
+      m.a += m.dir * 0.11;
+      const r = 6 + nrm(s.cv) * 40, x = 60 + Math.cos(m.a) * r * 1.15, y = 48 + Math.sin(m.a) * r;
+      m.hist.push([x, y]);
+      if (m.hist.length > T) { const [ox, oy] = m.hist.shift(); tv.line(60, 48, ox, oy, 0); }
+      for (const [hx, hy] of m.hist) tv.line(60, 48, hx, hy, 1);
+      tv.set(x, y, 1); tv.set(x + 1, y, 1);
+    } },
+
+  { id: "F", name: "String art",
+    desc: "On each trig a thread is stretched between two edges: top to bottom, then left to right, and so on. One end is CV now, the other is CV at the last trig. With an LFO the threads build curved webs (moiré). After 48 threads the screen wipes and starts again; FX wipes it at once.",
+    step(tv, s) {
+      const m = s.m; if (m.n === undefined) Object.assign(m, { n: 0, last: s.cv });
+      if (step(s)) {
+        if (m.n >= 48) { tv.clear(); m.n = 0; }
+        const a = nrm(s.cv), b = nrm(m.last);
+        if (m.n % 2 === 0) tv.line(Math.round(a * 119), 0, Math.round(b * 119), 95, 1);
+        else tv.line(0, Math.round(a * 95), 119, Math.round(b * 95), 1);
+        m.last = s.cv; m.n++;
+      }
+    } },
+];
+
+
+const keep = { C: ["V1", "Circuit trace", "on the 26' (pattern 20)"], C2: ["V2", "Circuit trace: wander"], C3: ["V3", "Circuit trace: CV + random"],
+  D: ["V4", "Phase loop"], E: ["V5", "Radar"], F: ["V6", "String art"] };
+return PATTERNS.filter(p => keep[p.id]).map(p => Object.assign(p, { id: keep[p.id][0], name: keep[p.id][1], tag: keep[p.id][2] }));
+})();
+
+const SECTIONS = [
+  { title: "General ideas", note: "Rounds 1–3 (A–W).", list: GENERAL },
+  { title: "Cyberpunk set", note: "Simpler 1-bit versions of the EYESY CYBERPUNK views (2–8).", list: CYBER },
+  { title: "Vector pen (from the vecteurY mock-ups)", note: "Trig is the clock here; with nothing in trig they step by themselves after 2 s (V1–V6).", list: VECTOR },
+];
+
+// ---------- page ----------
+const grid = document.getElementById("grid");
+const screens = [];
+for (const S of SECTIONS) {
+  const h = document.createElement("div"); h.className = "section";
+  h.innerHTML = `<h2>${S.title}</h2><p>${S.note}</p>`; grid.appendChild(h);
+  for (const P of S.list) screens.push(addCard(P));
+}
+function addCard(P) {
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<h2><span>${P.id}</span> · ${P.name}${P.tag ? `<span class="tag">${P.tag}</span>` : ""}</h2><p class="desc">${P.desc}</p><p class="ctl">${P.ctl || ""}</p><canvas width="${W}" height="${H}"></canvas>`;
+  grid.appendChild(card);
+  const cv = card.querySelector("canvas");
+  return { P, tv: new TV(), ctx: cv.getContext("2d"), img: cv.getContext("2d").createImageData(W, H), m: {} };
+}
+const el = id => document.getElementById(id);
+let fxHeld = false, phase = 0, n = 0, pulse = false, clk = 0, sh = 0.5, lastCycle = 0;
+const fx = el("fx");
+fx.addEventListener("pointerdown", () => { fxHeld = true; fx.classList.add("on"); });
+for (const ev of ["pointerup", "pointerleave"]) fx.addEventListener(ev, () => { fxHeld = false; fx.classList.remove("on"); });
+el("pulse").onclick = () => { pulse = true; };
+el("cv").oninput = () => { el("lfo").checked = false; };
+
+function lfo() {
+  phase += +el("lfos").value / 1500;
+  const t = phase % 1, [lo, hi] = el("range").value.split(",").map(Number);
+  let u;
+  switch (el("shape").value) {
+    case "sine": u = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI); break;
+    case "tri": u = t < 0.5 ? t * 2 : 2 - t * 2; break;
+    case "saw": u = t; break;
+    case "square": u = t < 0.5 ? 1 : 0; break;
+    case "sh": { const c = Math.floor(phase * 4); if (c !== lastCycle) { lastCycle = c; sh = Math.random(); } u = sh; }
+  }
+  return Math.round(lo + u * (hi - lo));
+}
+
+function frame() {
+  let cv = +el("cv").value;
+  if (el("lfo").checked) { cv = lfo(); el("cv").value = cv; }
+  el("lfov").textContent = (+el("lfos").value * 30 / 1500).toFixed(2) + " Hz";
+  el("cvv").textContent = cv; el("clkv").textContent = el("clks").value; n++;
+  let trig = pulse;
+  if (el("clock").checked) { clk += +el("clks").value / 30; if (clk >= 1) { clk -= 1; trig = true; } }
+  el("lamp").classList.toggle("on", trig);
+  for (const s of screens) {
+    s.P.step(s.tv, { cv, n, m: s.m, trig });
+    const d = s.img.data, p = s.tv.p, inv = fxHeld ? 1 : 0;
+    for (let i = 0; i < p.length; i++) { const c = (p[i] ^ inv) ? 235 : 0; d[i*4] = c; d[i*4+1] = c; d[i*4+2] = c; d[i*4+3] = 255; }
+    s.ctx.putImageData(s.img, 0, 0);
+  }
+  pulse = false;
+}
+setInterval(frame, 1000 / 30);
+</script>
+</body>
+</html>

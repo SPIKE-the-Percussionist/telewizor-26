@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Telewizor 26' · vecteurY variations (mock-up)</title>
+<style>
+  :root { --bg:#111; --panel:#1b1b1b; --text:#ddd; --dim:#888; --acc:#e8c547; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system, system-ui, sans-serif; }
+  header { padding:18px 24px 6px; }
+  h1 { margin:0 0 4px; font-size:20px; }
+  header p { margin:0 0 6px; color:var(--dim); max-width:920px; }
+  .controls { position:sticky; top:0; z-index:2; background:#151515ee; backdrop-filter:blur(4px);
+    display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; padding:12px 24px; border-bottom:1px solid #2a2a2a; }
+  .controls label { display:flex; gap:8px; align-items:center; }
+  .controls .group { display:flex; gap:12px; align-items:center; padding-right:14px; border-right:1px solid #333; }
+  .controls .group:last-child { border-right:0; }
+  input[type=range] { width:150px; accent-color:var(--acc); }
+  select { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:4px 6px; font:inherit; }
+  .val { font-variant-numeric: tabular-nums; color:var(--acc); min-width:2.2em; display:inline-block; }
+  button { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  .lamp { width:12px; height:12px; border-radius:50%; background:#333; display:inline-block; }
+  .lamp.on { background:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:18px; padding:18px 24px 40px; }
+  .card { background:var(--panel); border:1px solid #2a2a2a; border-radius:10px; padding:12px; }
+  .card h2 { margin:0 0 2px; font-size:15px; }
+  .card h2 span { color:var(--acc); }
+  .card p { margin:4px 0 10px; color:var(--dim); font-size:13px; min-height:5.8em; }
+  canvas { width:100%; aspect-ratio: 4 / 3; image-rendering: pixelated; background:#000; border-radius:6px; display:block; }
+  footer { color:var(--dim); padding:0 24px 30px; font-size:12px; max-width:920px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>vecteurY variations: mock-up</h1>
+  <p>Each screen copies the Telewizor's 120×96 black-and-white picture, and all of them share the controls below.
+  <b>A</b> is pattern 20 (vecteurY) as it is now. <b>B–F</b> are ideas for its replacement.
+  In B–F, CV from 26 to 54 (your LFO's range on the module) covers the whole screen. Trig is the clock. With nothing
+  patched into trig, B–F keep going on their own (after 2 s with no trig, they step about 4 times a second).
+  FX clears the screen, as it does now.</p>
+</header>
+
+<div class="controls">
+  <div class="group">
+    <label>CV <input id="cv" type="range" min="0" max="63" value="40"><span class="val" id="cvv">40</span></label>
+  </div>
+  <div class="group">
+    <label><input id="lfo" type="checkbox" checked> LFO into CV</label>
+    <select id="shape">
+      <option value="sine">sine</option><option value="tri">triangle</option><option value="saw">saw</option>
+      <option value="square">square</option><option value="sh">random (S&amp;H)</option>
+    </select>
+    <select id="range">
+      <option value="26,54">your LFO (26–54)</option><option value="0,63">full (0–63)</option>
+    </select>
+    <label>rate <input id="lfos" type="range" min="1" max="150" value="40"><span class="val" id="lfov"></span></label>
+  </div>
+  <div class="group">
+    <label><input id="clock" type="checkbox" checked> clock into trig</label>
+    <label>rate <input id="clks" type="range" min="1" max="30" value="8"><span class="val" id="clkv">8</span>/s</label>
+    <button id="pulse">one trig</button>
+    <span class="lamp" id="lamp"></span>
+  </div>
+  <div class="group">
+    <button id="fx">hold: FX button</button>
+  </div>
+  <div class="group">
+    <label>C fade <input id="cfade" type="range" min="10" max="150" value="54"><span class="val" id="cfv"></span></label>
+  </div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<footer>
+  About 30 frames a second here; the module runs at about 60, so trails fade over roughly the same time on both.
+  Everything in B–F is lines, dots and small squares worked out as it goes: no big tables, and nothing goes off screen.
+  D keeps the last 64 CV readings (64 bytes of RAM).
+</footer>
+
+<script>
+// ---------- a tiny TVout: 120x96, 1 bit a pixel ----------
+const W = 120, H = 96;
+class TV {
+  constructor() { this.p = new Uint8Array(W * H); }
+  clear() { this.p.fill(0); }
+  set(x, y, c) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return; const i = y * W + x; this.p[i] = (c === 2) ? this.p[i] ^ 1 : c; }
+  invert() { for (let i = 0; i < this.p.length; i++) this.p[i] ^= 1; }
+  line(x0, y0, x1, y1, c) { x0|=0; y0|=0; x1|=0; y1|=0;
+    let dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1, e = dx + dy;
+    for (;;) { this.set(x0, y0, c); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e;
+      if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } } }
+  rect(x, y, w, h, c) { this.line(x, y, x + w - 1, y, c); this.line(x, y + h - 1, x + w - 1, y + h - 1, c);
+    this.line(x, y, x, y + h - 1, c); this.line(x + w - 1, y, x + w - 1, y + h - 1, c); }
+  fill(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c); }
+  specks(n) { for (let k = 0; k < n; k++) this.set(Math.random() * W, Math.random() * H, 0); }   // the slow fade
+}
+const rnd = n => (Math.random() * n) | 0;
+
+// CV (0..63) -> 0..1, with 26..54 as the whole range (clamped), like Landing now
+const nrm = cv => Math.min(1, Math.max(0, (cv - 26) / 28));
+const sx = cv => 2 + Math.round(nrm(cv) * 115);   // x 2..117
+const sy = cv => 2 + Math.round(nrm(cv) * 91);    // y 2..93
+
+// trig, plus the "keeps going on its own" clock for B-F: after 60 frames (2 s) with no trig, step every 8 frames
+function step(s) {
+  if (s.trig) { s.m.idle = 0; return true; }
+  s.m.idle = (s.m.idle || 0) + 1;
+  return s.m.idle > 60 && s.m.idle % 8 === 0;
+}
+
+// ---------- the patterns ----------
+const PATTERNS = [
+  { id: "A", name: "vecteurY (now)",
+    desc: "Pattern 20 as coded. Each trig only moves one step through a 4-step cycle: x1=x2, y1=y2, x2 = CV, y2 = CV. A line is drawn only on every 4th trig. CV is doubled (0–126), so with your LFO both ends sit at 52–108, in the bottom-right corner, and y can go past the bottom of the screen. Lines are never erased.",
+    step(tv, s) {
+      const m = s.m; if (m.mode === undefined) Object.assign(m, { mode: 0, x1: 0, y1: 0, x2: 0, y2: 0 });
+      if (s.trig) m.mode++;
+      switch (m.mode) {                     // runs every pass, like the code (its "has it changed?" check is commented out)
+        default: m.mode = 0; tv.line(m.x1, m.y1, m.x2, m.y2, 1);   // falls through
+        case 1: m.mode = 1; m.x1 = m.x2; break;
+        case 2: m.y1 = m.y2; break;
+        case 3: m.x2 = s.cv * 2; break;
+        case 4: m.y2 = s.cv * 2;
+      }
+    } },
+
+  { id: "B", name: "Return map",
+    desc: "The fixed vecteurY: one line on every trig. Each new point is (CV now, CV at the last trig), joined to the last point. A clocked LFO draws a spinning star or polygon: the clock rate against the LFO rate sets how many points it has. Square makes a box, random makes a scribble. Old lines fade out slowly.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { last: s.cv, px: 60, py: 48 });
+      tv.specks(24);
+      if (step(s)) {
+        const x = sx(s.cv), y = sy(m.last);
+        tv.line(m.px, m.py, x, y, 1);
+        m.px = x; m.py = y; m.last = s.cv;
+      }
+    } },
+
+  { id: "C", name: "Circuit trace (on the module now)",
+    desc: "The original idea made to work: trigs take turns between a sideways move (x = CV) and an up-down move (y = CV), so the pen draws right-angle traces like a circuit board. A small square marks each corner. It fades slowly; holding a steady CV makes long straight runs.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { px: 60, py: 48, h: true });
+      tv.specks(+el("cfade").value);
+      if (step(s)) {
+        let x = m.px, y = m.py;
+        if (m.h) x = sx(s.cv); else y = sy(s.cv);
+        tv.line(m.px, m.py, x, y, 1);
+        tv.fill(x - 1, y - 1, 3, 3, 1);     // a pad at the corner
+        m.px = x; m.py = y; m.h = !m.h;
+      }
+    } },
+
+  { id: "C2", name: "Circuit trace: wander",
+    desc: "Each trig the pen turns (sideways, then up-down) in a random direction. CV sets how far it goes: low CV = short hops, high CV = long runs. It turns back at the edges. About 1 trig in 8 lifts the pen and starts a new trace somewhere else on the screen.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { px: 60, py: 48, h: true });
+      tv.specks(+el("cfade").value);
+      if (step(s)) {
+        if (rnd(8) === 0) {                                   // jump: a new trace somewhere else
+          m.px = 2 + rnd(116); m.py = 2 + rnd(92);
+          tv.fill(m.px - 1, m.py - 1, 3, 3, 1);
+        } else {
+          const len = 6 + Math.round(nrm(s.cv) * 40) + rnd(8);   // 6..53 px
+          let d = rnd(2) ? len : -len, x = m.px, y = m.py;
+          if (m.h) { if (x + d < 2 || x + d > 117) d = -d; x = Math.min(117, Math.max(2, x + d)); }
+          else     { if (y + d < 2 || y + d > 93)  d = -d; y = Math.min(93,  Math.max(2, y + d)); }
+          tv.line(m.px, m.py, x, y, 1);
+          tv.fill(x - 1, y - 1, 3, 3, 1);
+          m.px = x; m.py = y; m.h = !m.h;
+        }
+      }
+    } },
+
+  { id: "C3", name: "Circuit trace: CV + random",
+    desc: "Like C (CV still picks where each move ends), but every trig adds a random offset of up to ±40 px, wrapped round the screen. The traces still follow the LFO's rhythm and shape, but land all over the screen instead of along the diagonal.",
+    step(tv, s) {
+      const m = s.m; if (m.px === undefined) Object.assign(m, { px: 60, py: 48, h: true });
+      tv.specks(+el("cfade").value);
+      if (step(s)) {
+        let x = m.px, y = m.py;
+        if (m.h) x = 2 + ((sx(s.cv) - 2 + rnd(81) - 40 + 116) % 116);
+        else     y = 2 + ((sy(s.cv) - 2 + rnd(81) - 40 + 92) % 92);
+        tv.line(m.px, m.py, x, y, 1);
+        tv.fill(x - 1, y - 1, 3, 3, 1);
+        m.px = x; m.py = y; m.h = !m.h;
+      }
+    } },
+
+  { id: "D", name: "Phase loop",
+    desc: "Draws every frame with no trig needed: point = (CV now, CV a moment ago), so a sine LFO traces an oval and a triangle makes a diamond. It works like an X/Y scope with one input. The tail is the last 40 frames, redrawn each frame. Each trig changes the 'moment ago' (4, 8, 12, then 20 frames), which turns the oval from a thin line into a round loop. Best with slow trigs, or none.",
+    step(tv, s) {
+      const m = s.m, N = 64, T = 40;
+      if (!m.h) Object.assign(m, { h: new Array(N).fill(s.cv), i: 0, k: 1, ks: [4, 8, 12, 20] });
+      if (s.trig) m.k = (m.k + 1) % 4;
+      m.i = (m.i + 1) % N; m.h[m.i] = s.cv;
+      const d = m.ks[m.k], h = m.h, at = j => h[((m.i - j) % N + N) % N];
+      const pt = j => [sx(at(j)), sy(at(j + d))];
+      tv.clear();                           // on the module: wait for the frame gap, then clear + draw
+      for (let j = 0; j < T; j++) { const [ax, ay] = pt(j + 1), [bx, by] = pt(j); tv.line(ax, ay, bx, by, 1); }
+      const [hx, hy] = pt(0); tv.fill(hx - 1, hy - 1, 3, 3, 1);   // the pen
+    } },
+
+  { id: "E", name: "Radar",
+    desc: "A line spins from the centre like a radar sweep, and CV sets its length. The last 12 positions stay lit as an afterglow; older ones are erased. Each trig reverses the spin. Out at the rim it leaves a dot that fades slowly, so CV leaves a ring-shaped trace.",
+    step(tv, s) {
+      const m = s.m, T = 12; if (!m.hist) Object.assign(m, { a: 0, dir: 1, hist: [] });
+      if (s.trig) m.dir = -m.dir;
+      tv.specks(10);
+      m.a += m.dir * 0.11;
+      const r = 6 + nrm(s.cv) * 40, x = 60 + Math.cos(m.a) * r * 1.15, y = 48 + Math.sin(m.a) * r;
+      m.hist.push([x, y]);
+      if (m.hist.length > T) { const [ox, oy] = m.hist.shift(); tv.line(60, 48, ox, oy, 0); }
+      for (const [hx, hy] of m.hist) tv.line(60, 48, hx, hy, 1);
+      tv.set(x, y, 1); tv.set(x + 1, y, 1);
+    } },
+
+  { id: "F", name: "String art",
+    desc: "On each trig a thread is stretched between two edges: top to bottom, then left to right, and so on. One end is CV now, the other is CV at the last trig. With an LFO the threads build curved webs (moiré). After 48 threads the screen wipes and starts again; FX wipes it at once.",
+    step(tv, s) {
+      const m = s.m; if (m.n === undefined) Object.assign(m, { n: 0, last: s.cv });
+      if (step(s)) {
+        if (m.n >= 48) { tv.clear(); m.n = 0; }
+        const a = nrm(s.cv), b = nrm(m.last);
+        if (m.n % 2 === 0) tv.line(Math.round(a * 119), 0, Math.round(b * 119), 95, 1);
+        else tv.line(0, Math.round(a * 95), 119, Math.round(b * 95), 1);
+        m.last = s.cv; m.n++;
+      }
+    } },
+];
+
+// ---------- page ----------
+const grid = document.getElementById("grid");
+const screens = PATTERNS.map(P => {
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<h2><span>${P.id}</span> · ${P.name}</h2><p>${P.desc}</p><canvas width="${W}" height="${H}"></canvas>`;
+  grid.appendChild(card);
+  const cv = card.querySelector("canvas");
+  return { P, tv: new TV(), ctx: cv.getContext("2d"), img: cv.getContext("2d").createImageData(W, H), m: {} };
+});
+const el = id => document.getElementById(id);
+let fxHeld = false, phase = 0, n = 0, pulse = false, clk = 0, sh = 40, lastCycle = 0;
+const fx = el("fx");
+fx.addEventListener("pointerdown", () => { fxHeld = true; fx.classList.add("on"); });
+for (const ev of ["pointerup", "pointerleave"]) fx.addEventListener(ev, () => { fxHeld = false; fx.classList.remove("on"); });
+el("pulse").onclick = () => { pulse = true; };
+el("cv").oninput = () => { el("lfo").checked = false; };
+
+function lfo() {
+  phase += +el("lfos").value / 1500;
+  const t = phase % 1, [lo, hi] = el("range").value.split(",").map(Number);
+  let u;
+  switch (el("shape").value) {
+    case "sine": u = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI); break;
+    case "tri": u = t < 0.5 ? t * 2 : 2 - t * 2; break;
+    case "saw": u = t; break;
+    case "square": u = t < 0.5 ? 1 : 0; break;
+    case "sh": { const c = Math.floor(phase * 4); if (c !== lastCycle) { lastCycle = c; sh = Math.random(); } u = sh; }
+  }
+  return Math.round(lo + u * (hi - lo));
+}
+
+function frame() {
+  let cv = +el("cv").value;
+  if (el("lfo").checked) { cv = lfo(); el("cv").value = cv; }
+  el("cfv").textContent = el("cfade").value + " (was 18)"; el("lfov").textContent = (+el("lfos").value * 30 / 1500).toFixed(2) + " Hz"; el("cvv").textContent = cv; el("clkv").textContent = el("clks").value; n++;
+  let trig = pulse;
+  if (el("clock").checked) { clk += +el("clks").value / 30; if (clk >= 1) { clk -= 1; trig = true; } }
+  el("lamp").classList.toggle("on", trig);
+  for (const s of screens) {
+    if (fxHeld) { s.tv.clear(); if (s.P.id === "A") s.m.mode = 0; }
+    else s.P.step(s.tv, { cv, n, m: s.m, trig });
+    const d = s.img.data, p = s.tv.p;
+    for (let i = 0; i < p.length; i++) { const c = p[i] ? 235 : 0; d[i*4] = c; d[i*4+1] = c; d[i*4+2] = c; d[i*4+3] = 255; }
+    s.ctx.putImageData(s.img, 0, 0);
+  }
+  pulse = false;
+}
+setInterval(frame, 1000 / 30);
+</script>
+</body>
+</html>

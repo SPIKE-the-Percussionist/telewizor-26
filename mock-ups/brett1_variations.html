@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Telewizor 26' · Brett1 variations (mock-up)</title>
+<style>
+  :root { --bg:#111; --panel:#1b1b1b; --text:#ddd; --dim:#888; --acc:#e8c547; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system, system-ui, sans-serif; }
+  header { padding:18px 24px 6px; }
+  h1 { margin:0 0 4px; font-size:20px; }
+  header p { margin:0; color:var(--dim); max-width:900px; }
+  .controls { position:sticky; top:0; z-index:2; background:#151515ee; backdrop-filter:blur(4px);
+    display:flex; flex-wrap:wrap; gap:18px; align-items:center; padding:12px 24px; border-bottom:1px solid #2a2a2a; }
+  .controls label { display:flex; gap:8px; align-items:center; }
+  input[type=range] { width:220px; accent-color:var(--acc); }
+  .val { font-variant-numeric: tabular-nums; color:var(--acc); min-width:2.5em; display:inline-block; }
+  button { background:#2a2a2a; color:var(--text); border:1px solid #444; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button:active, button.on { background:var(--acc); color:#111; border-color:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:18px; padding:18px 24px 40px; }
+  .card { background:var(--panel); border:1px solid #2a2a2a; border-radius:10px; padding:12px; }
+  .card h2 { margin:0 0 2px; font-size:15px; }
+  .card h2 span { color:var(--acc); }
+  .card p { margin:4px 0 10px; color:var(--dim); font-size:13px; min-height:3.9em; }
+  canvas { width:100%; aspect-ratio: 4 / 3; image-rendering: pixelated; background:#000; border-radius:6px; display:block; }
+  .shape { color:var(--dim); font-size:12px; margin-top:6px; }
+  footer { color:var(--dim); padding:0 24px 30px; font-size:12px; max-width:900px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Brett1 variations: mock-up</h1>
+  <p>Each screen copies the Telewizor's 120×96 black-and-white picture. The controls are shared, so all the screens
+  react to the same CV, trig and FX together. <b>A</b> is Brett1 as it is now; <b>B–E</b> are ideas for new patterns.</p>
+</header>
+
+<div class="controls">
+  <label>CV <input id="cv" type="range" min="0" max="63" value="30"><span class="val" id="cvv">30</span></label>
+  <label><input id="lfo" type="checkbox" checked> auto-sweep (like an LFO into CV)</label>
+  <label>speed <input id="lfos" type="range" min="1" max="40" value="8"></label>
+  <button id="fx">hold: FX button</button>
+  <label><input id="trig" type="checkbox" checked> trig high (nothing patched)</label>
+  <label>drift: stamp every <input id="every" type="range" min="2" max="16" value="6"><span class="val" id="everyv">6</span> frames</label>
+  <button id="clear">clear screens</button>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<footer>
+  Timing is approximate (30 frames a second here; the module's own speed may differ). CV numbers are the code's
+  0–63 scale: about 29–30 is 0 V; below 29 clears the screen.
+</footer>
+
+<script>
+// ---------- a tiny TVout: 120x96, 1 bit a pixel ----------
+const W = 120, H = 96;
+class TV {
+  constructor() { this.p = new Uint8Array(W * H); }
+  clear() { this.p.fill(0); }
+  set(x, y, c) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return;
+    const i = y * W + x; this.p[i] = (c === 2) ? this.p[i] ^ 1 : c; }
+  get(x, y) { return (x < 0 || y < 0 || x >= W || y >= H) ? 0 : this.p[y * W + x]; }
+  invert() { for (let i = 0; i < this.p.length; i++) this.p[i] ^= 1; }
+  line(x0, y0, x1, y1, c) { x0|=0; y0|=0; x1|=0; y1|=0;
+    let dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1, e = dx + dy;
+    for (;;) { this.set(x0, y0, c); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e;
+      if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } } }
+  // TVout draw_rect(x0,y0,w,h,color,fill): w/h inclusive like TVout; fill -1 = none
+  rect(x, y, w, h, c, f) { if (f !== -1 && f !== undefined) for (let j = y; j <= y + h; j++) for (let i = x; i <= x + w; i++) this.set(i, j, f);
+    this.line(x, y, x + w, y, c); this.line(x, y + h, x + w, y + h, c); this.line(x, y, x, y + h, c); this.line(x + w, y, x + w, y + h, c); }
+  circle(x0, y0, r, c, f) {
+    if (f !== -1 && f !== undefined) for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x*x + y*y <= r*r) this.set(x0 + x, y0 + y, f);
+    let x = r, y = 0, e = 1 - r;
+    while (x >= y) { for (const [a, b] of [[x,y],[y,x],[-y,x],[-x,y],[-x,-y],[-y,-x],[y,-x],[x,-y]]) this.set(x0 + a, y0 + b, c);
+      y++; if (e < 0) e += 2 * y + 1; else { x--; e += 2 * (y - x) + 1; } } }
+  // shift(distance, dir) 0 up 1 down 2 left 3 right; the gap is black
+  shift(d, dir) { const n = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sx = x, sy = y; if (dir === 0) sy = y + d; if (dir === 1) sy = y - d; if (dir === 2) sx = x + d; if (dir === 3) sx = x - d;
+      n[y * W + x] = this.get(sx, sy); }
+    this.p = n; }
+}
+
+// ---------- A: Brett1 exactly as the module draws it ----------
+const XM = 60, YM = 24;              // xMilieu = 120/2, yMilieu = 96/4 (shapes sit around y = 49)
+function brettShape(tv, v, outline) { // v = the CV value 0..63; outline: no fills, no invert (for the drift)
+  const b = 1;
+  const R = (x, y, w, h, c, f) => tv.rect(x, y, w, h, c, outline ? -1 : f);
+  if (v < 29) { tv.clear(); return "black"; }
+  if (v < 30) { tv.circle(XM, YM + 25, 12, b, -1); return "circle r12"; }
+  if (v < 31) { tv.circle(XM, YM + 25, 22, b, -1); return "circle r22"; }
+  if (v < 32) { tv.circle(XM, YM + 25, 32, b, -1); return "circle r32"; }
+  if (v < 33) { tv.circle(XM, YM + 25, 42, b, -1); return "circle r42"; }
+  if (v < 34) { R(XM - 6, YM + 19, 12, 12, b, -1); return "square 12"; }
+  if (v < 35) { R(XM - 11, YM + 14, 22, 22, b, -1); return "square 22"; }
+  if (v < 36) { R(XM - 22, YM + 3, 44, 44, b, -1); return "square 44"; }
+  if (v < 37) { R(XM - 32, YM - 7, 64, 64, b, -1); return "square 64"; }
+  if (v < 38) { R(XM - 42, YM - 17, 84, 84, b, -1); return "square 84"; }
+  if (v < 40) { R(XM - 42, YM + 19, 84, 12, b, 1); return "cross bar"; }
+  if (v < 41) { R(XM - 6, YM - 17, 12, 84, b, 1); return "cross post"; }
+  if (v < 42) { R(XM + 1, YM + 2, 22, 22, b, 1); R(XM - 22, YM + 25, 22, 22, b, 1); return "checker A"; }
+  if (v < 43) { R(XM - 22, YM + 2, 22, 22, b, 1); R(XM + 1, YM + 25, 22, 22, b, 1); return "checker B"; }
+  if (v < 44) { R(XM - 6, YM + 19, 12, 12, b, 1); return "small block"; }
+  if (v < 48) { const y = YM - 12 + 24 * (v - 44); for (const dx of [-54, -30, -6, 18, 42]) R(XM + dx, y, 12, 2, b, 1); return "dash row " + (v - 43); }
+  if (v < 50) { for (const dx of [-49, -25, -1, 23, 47]) R(XM + dx, YM - 17, 2, 12, b, 1); return "dash column 1"; }
+  if (v < 53) { const y = YM - 17 + 24 * (v - 49); for (const dx of [-49, -25, -1, 23, 47]) R(XM + dx, y, 2, 12, b, 1); return "dash column " + (v - 48); }
+  if (v < 56) { const t = [[-19, 49, 66], [-5, 34, 54], [9, 20, 44]][v - 53];
+    tv.line(XM, YM + t[0], XM - t[1], YM + t[2], 1); tv.line(XM, YM + t[0], XM + t[1], YM + t[2], 1); tv.line(XM - t[1], YM + t[2], XM + t[1], YM + t[2], 1);
+    return "triangle " + (v - 52); }
+  if (v < 57) return "(nothing)";
+  if (v < 58) { tv.circle(XM, YM + 25, 42, b, outline ? -1 : 1); return outline ? "big ring" : "big white disc"; }
+  if (outline) return "(nothing: no invert in the drift)";
+  tv.invert(); return "invert (flicker)";
+}
+
+// ---------- B: GEO, a new shape set ----------
+function geoShape(tv, v) {
+  if (v < 29) { tv.clear(); return "black"; }
+  const i = Math.min(13, (v - 29) >> 1), cx = 60, cy = 48;
+  const diamond = (r) => { tv.line(cx, cy - r, cx + r, cy, 1); tv.line(cx + r, cy, cx, cy + r, 1); tv.line(cx, cy + r, cx - r, cy, 1); tv.line(cx - r, cy, cx, cy - r, 1); };
+  switch (i) {
+    case 0: diamond(12); return "diamond 12";
+    case 1: diamond(26); return "diamond 26";
+    case 2: diamond(44); return "diamond 44";
+    case 3: for (const r of [8, 18, 28, 38]) tv.circle(cx, cy, r, 1, -1); return "target rings";
+    case 4: for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; tv.line(cx, cy, cx + Math.cos(a) * 46, cy + Math.sin(a) * 46, 1); } return "starburst";
+    case 5: tv.line(0, 0, 119, 95, 1); tv.line(119, 0, 0, 95, 1); return "big X";
+    case 6: for (const y of [30, 48, 66]) { tv.line(cx - 24, y + 12, cx, y, 1); tv.line(cx, y, cx + 24, y + 12, 1); } return "chevrons";
+    case 7: for (let y = 0; y < 96; y += 16) tv.rect(0, y, 119, 7, 1, 1); return "horizontal bands";
+    case 8: for (let x = 0; x < 120; x += 16) tv.rect(x, 0, 7, 95, 1, 1); return "vertical bands";
+    case 9: tv.rect(4, 4, 111, 87, 1, -1); tv.rect(10, 10, 99, 75, 1, -1); return "double frame";
+    case 10: for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3, b2 = (k + 1) * Math.PI / 3;
+      tv.line(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30, cx + Math.cos(b2) * 30, cy + Math.sin(b2) * 30, 1); } return "hexagon";
+    case 11: for (let x = 8; x < 120; x += 16) for (let y = 8; y < 96; y += 16) tv.rect(x - 1, y - 1, 2, 2, 1, 1); return "dot grid";
+    case 12: for (let k = 0; k < 96; k += 6) tv.line(0, k, k * 1.25, 95, 1); return "string-art curve";
+    default: tv.invert(); return "invert (flicker)";
+  }
+}
+
+// ---------- the patterns (each one: a step function) ----------
+const PATTERNS = [
+  { id: "A", name: "Brett1 (now)", desc: "The original. CV picks a shape; each is drawn on top of what's there, so the pile builds up as CV moves.",
+    step(tv, s) { return brettShape(tv, s.cv); } },
+  { id: "B", name: "Brett Drift (first try)", desc: "The first version: the shape is drawn every frame while the picture rises, so the trails smear together and the top goes white.",
+    step(tv, s) { tv.shift(1, 0); return brettShape(tv, s.cv); } },
+  { id: "B2", name: "Brett Drift: echoes", desc: "The picture still rises 1 pixel a frame, but the shape is stamped only every few frames (the \"drift: stamp every\" slider), so it leaves a trail of clean, separate outlines. Shapes are outlines only (no filled blocks, no invert) so it never floods white.",
+    step(tv, s) { tv.shift(1, 0); return (s.n % s.every === 0) ? brettShape(tv, s.cv, true) : s.last; } },
+  { id: "B3", name: "Brett Drift: echoes + fade", desc: "Like B2, and black specks eat the upper part of the screen, more toward the top, so the echoes fade out as they rise instead of piling up.",
+    step(tv, s) { tv.shift(1, 0);
+      for (let k = 0; k < 60; k++) { const y = Math.floor(Math.random() * Math.random() * 60); tv.set(Math.random() * W, y, 0); }
+      return (s.n % s.every === 0) ? brettShape(tv, s.cv, true) : s.last; } },
+  { id: "C", name: "Brett Dissolve", desc: "Brett1's shapes, but every frame black specks eat into the picture, so old shapes crumble away and new ones stay crisp.",
+    step(tv, s) { for (let k = 0; k < 90; k++) tv.set(Math.random() * W, Math.random() * H, 0); return brettShape(tv, s.cv); } },
+  { id: "D", name: "Brett Kaleido", desc: "Small shapes stamped at a bouncing point and mirrored into all four corners. CV picks the shape and its size; the pile builds into symmetric patterns.",
+    step(tv, s) {
+      const k = s.k; if (s.cv < 29) { tv.clear(); return "black"; }
+      k.x += k.dx; k.y += k.dy; if (k.x < 4 || k.x > 56) k.dx = -k.dx; if (k.y < 4 || k.y > 44) k.dy = -k.dy;
+      const i = (s.cv - 29) % 6, r = 3 + ((s.cv - 29) >> 2);
+      const pts = [[k.x, k.y], [119 - k.x, k.y], [k.x, 95 - k.y], [119 - k.x, 95 - k.y]];
+      for (const [x, y] of pts) {
+        if (i === 0) tv.circle(x, y, r, 1, -1);
+        else if (i === 1) tv.rect(x - r, y - r, 2 * r, 2 * r, 1, -1);
+        else if (i === 2) { tv.line(x - r, y, x + r, y, 1); tv.line(x, y - r, x, y + r, 1); }
+        else if (i === 3) { tv.line(x, y - r, x + r, y, 1); tv.line(x + r, y, x, y + r, 1); tv.line(x, y + r, x - r, y, 1); tv.line(x - r, y, x, y - r, 1); }
+        else if (i === 4) tv.rect(x - 1, y - 1, 2, 2, 1, 1);
+        else tv.circle(x, y, r, 1, 1);
+      }
+      return ["rings", "squares", "plus signs", "diamonds", "dots", "discs"][i] + " size " + r;
+    } },
+  { id: "E", name: "Brett Geo", desc: "Same idea as Brett1 (CV picks a shape, the pile builds) with a new set: diamonds, target rings, starburst, X, chevrons, bands, hexagon, dot grid, string-art.",
+    step(tv, s) { return geoShape(tv, s.cv); } },
+];
+
+// ---------- page ----------
+const grid = document.getElementById("grid");
+const screens = PATTERNS.map(P => {
+  const card = document.createElement("div"); card.className = "card";
+  card.innerHTML = `<h2><span>${P.id}</span> · ${P.name}</h2><p>${P.desc}</p><canvas width="${W}" height="${H}"></canvas><div class="shape">&nbsp;</div>`;
+  grid.appendChild(card);
+  const cv = card.querySelector("canvas");
+  return { P, tv: new TV(), ctx: cv.getContext("2d"), img: cv.getContext("2d").createImageData(W, H), label: card.querySelector(".shape"),
+    k: { x: 20, y: 14, dx: 2, dy: 1 } };
+});
+
+const el = id => document.getElementById(id);
+let fxHeld = false, phase = 0, n = 0;
+const fx = el("fx");
+fx.addEventListener("pointerdown", () => { fxHeld = true; fx.classList.add("on"); });
+for (const ev of ["pointerup", "pointerleave"]) fx.addEventListener(ev, () => { fxHeld = false; fx.classList.remove("on"); });
+el("clear").onclick = () => screens.forEach(s => s.tv.clear());
+el("cv").oninput = () => { el("lfo").checked = false; };
+
+function frame() {
+  let cv = +el("cv").value;
+  if (el("lfo").checked) {             // a slow triangle LFO across the shape range (28..58)
+    phase += +el("lfos").value / 1000; const t = phase % 2, tri = t < 1 ? t : 2 - t;
+    cv = Math.round(28 + tri * 30); el("cv").value = cv;
+  }
+  el("cvv").textContent = cv;
+  const every = +el("every").value; el("everyv").textContent = every; n++;
+  for (const s of screens) {
+    let name;
+    if (fxHeld) { s.tv.invert(); name = "FX: invert"; }          // like the module: FX held = invert each frame
+    else if (!el("trig").checked) { s.tv.clear(); name = "trig low: black"; }
+    else { name = s.P.step(s.tv, { cv, k: s.k, n, every, last: s.last }); s.last = name; }
+    const d = s.img.data, p = s.tv.p;
+    for (let i = 0; i < p.length; i++) { const c = p[i] ? 235 : 0; d[i*4] = c; d[i*4+1] = c; d[i*4+2] = c; d[i*4+3] = 255; }
+    s.ctx.putImageData(s.img, 0, 0);
+    s.label.textContent = "now: " + name;
+  }
+}
+setInterval(frame, 1000 / 30);
+</script>
+</body>
+</html>
